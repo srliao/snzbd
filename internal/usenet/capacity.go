@@ -11,7 +11,7 @@ func (p *Pool) Capacity() int {
 		return 0
 	}
 	n := 0
-	for _, pr := range p.provs {
+	for _, pr := range p.cur.provs {
 		conns := pr.cfg.Connections - p.reserve(pr)
 		if p.dialHeld(pr) {
 			conns = pr.open(laneFetch)

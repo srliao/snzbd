@@ -7,7 +7,7 @@ import (
 )
 
 // outcome is what one provider has said about the article being fetched.
-// tried slices are indexed like Pool.provs.
+// tried slices are indexed like gen.provs.
 type outcome uint8
 
 const (
@@ -24,13 +24,14 @@ var errExhausted = errors.New("usenet: every provider answered")
 // that has one. A group is skipped only when its untried providers are in
 // backoff, so when nothing remains and one of them was skipped, the article
 // is not known to be missing: that is article.ErrNoProvider.
-func (p *Pool) next(tried []outcome, l lane) ([]*provider, error) {
-	blocked := len(p.provs) == 0
-	for i := 0; i < len(p.provs); {
-		g := p.provs[i].cfg.Group
+func (p *Pool) next(g *gen, tried []outcome, l lane) ([]*provider, error) {
+	provs := g.provs
+	blocked := len(provs) == 0
+	for i := 0; i < len(provs); {
+		group := provs[i].cfg.Group
 		var out []*provider
-		for ; i < len(p.provs) && p.provs[i].cfg.Group == g; i++ {
-			switch pr := p.provs[i]; {
+		for ; i < len(provs) && provs[i].cfg.Group == group; i++ {
+			switch pr := provs[i]; {
 			case tried[i] != untried:
 			case p.usable(pr, l):
 				out = append(out, pr)

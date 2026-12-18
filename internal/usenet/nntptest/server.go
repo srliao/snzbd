@@ -172,6 +172,14 @@ func (s *Server) SetFault(msgID string, f Fault) {
 
 func (s *Server) Addr() string { return s.ln.Addr().String() }
 
+// Conns is how many connections the server holds open, as WithMaxConns
+// counts them.
+func (s *Server) Conns() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.conns)
+}
+
 // RootCAs trusts the server's certificate.
 func (s *Server) RootCAs() *x509.CertPool { return s.roots }
 

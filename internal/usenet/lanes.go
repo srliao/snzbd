@@ -114,7 +114,7 @@ func (pr *provider) free(l lane) *conn {
 
 // acquire takes a pipeline slot for lane l on a provider that next names
 // from tried, dialing on demand, and waits while every slot is taken.
-func (p *Pool) acquire(ctx context.Context, l lane, tried []outcome) (*provider, *conn, error) {
+func (p *Pool) acquire(ctx context.Context, g *gen, l lane, tried []outcome) (*provider, *conn, error) {
 	kind := slotKind(tried)
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -124,10 +124,10 @@ func (p *Pool) acquire(ctx context.Context, l lane, tried []outcome) (*provider,
 	}
 	var waits []wait
 	for {
-		if p.closed {
-			return nil, nil, article.ErrClosed
+		if g.retired {
+			return nil, nil, errRetired
 		}
-		cands, err := p.next(tried, l)
+		cands, err := p.next(g, tried, l)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -148,7 +148,7 @@ func (p *Pool) acquire(ctx context.Context, l lane, tried []outcome) (*provider,
 			pr.waiting[ln]++
 			waits = append(waits, wait{pr, ln})
 			if pr.waiting[ln] > pr.dialing(ln)*pr.depth && p.canDial(pr, ln) {
-				p.dialLocked(pr, ln)
+				p.dialLocked(g, pr, ln)
 			}
 		}
 		ch := p.changed
@@ -186,10 +186,14 @@ func (p *Pool) retireLocked(pr *provider) {
 }
 
 // release returns c's slot, taken for tried, after a request that ended
-// with kind and err.
-func (p *Pool) release(pr *provider, c *conn, tried []outcome, kind article.Kind, err error) {
+// with kind and err. It reports whether g is retired, and then changes
+// nothing.
+func (p *Pool) release(g *gen, pr *provider, c *conn, tried []outcome, kind article.Kind, err error) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if g.retired {
+		return true
+	}
 	c.inflight--
 	pr.slots[slotKind(tried)]--
 	if kind == article.KindAuth || errors.Is(err, nntp.ErrUnavailable) {
@@ -210,6 +214,7 @@ func (p *Pool) release(pr *provider, c *conn, tried []outcome, kind article.Kind
 		c.idleSince = p.o.now()
 	}
 	p.broadcastLocked()
+	return false
 }
 
 // dropLocked forgets c and closes it. Requests still on it fail with
@@ -224,8 +229,9 @@ func (p *Pool) dropLocked(pr *provider, c *conn) {
 	}
 }
 
-// dialLocked adds a dialing connection to pr and dials it in the background.
-func (p *Pool) dialLocked(pr *provider, l lane) {
+// dialLocked adds a dialing connection to pr and dials it in the background
+// once g is ready.
+func (p *Pool) dialLocked(g *gen, pr *provider, l lane) {
 	c := &conn{lane: l}
 	pr.conns = append(pr.conns, c)
 	opts := []nntp.Option{nntp.WithDepth(pr.depth), nntp.WithGrow(maxOversize)}
@@ -235,15 +241,19 @@ func (p *Pool) dialLocked(pr *provider, l lane) {
 	if p.o.roots != nil {
 		opts = append(opts, nntp.WithRootCAs(p.o.roots))
 	}
-	p.wg.Go(func() {
-		ctx, cancel := context.WithTimeout(p.ctx, p.o.timeout)
-		nc, err := nntp.Dial(ctx, pr.addr, p.bufs, opts...)
+	g.wg.Go(func() {
+		select {
+		case <-g.ready:
+		case <-g.ctx.Done():
+		}
+		ctx, cancel := context.WithTimeout(g.ctx, p.o.timeout)
+		nc, err := nntp.Dial(ctx, pr.addr, g.bufs, opts...)
 		cancel()
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		defer p.broadcastLocked()
 		switch {
-		case p.closed:
+		case g.retired:
 			if nc != nil {
 				_ = nc.Close()
 			}

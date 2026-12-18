@@ -108,7 +108,8 @@ func main() {
 		conns += ps[i].Connections
 	}
 
-	pool := usenet.New(ps, metrics.New(prometheus.NewRegistry()), slog.New(slog.NewTextHandler(os.Stderr, nil)), usenet.WithRootCAs(roots))
+	pool := usenet.New(metrics.New(prometheus.NewRegistry()), slog.New(slog.NewTextHandler(os.Stderr, nil)), usenet.WithRootCAs(roots))
+	pool.SetProviders(ps)
 	ctx, stop := context.WithCancel(context.Background())
 	ran := make(chan struct{})
 	go func() { _ = pool.Run(ctx); close(ran) }()
