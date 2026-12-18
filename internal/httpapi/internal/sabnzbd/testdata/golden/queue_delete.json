@@ -1,0 +1,12 @@
+{
+  "body": {
+    "nzo_ids": [
+      "bca1de12-f165-4e39-a1dd-a0312e3fe535"
+    ],
+    "status": true
+  },
+  "content_type": "application/json; charset=utf-8",
+  "method": "GET",
+  "query": "mode=queue&name=delete&del_files=1&value=bca1de12-f165-4e39-a1dd-a0312e3fe535&apikey=apikey&output=json",
+  "status": 200
+}

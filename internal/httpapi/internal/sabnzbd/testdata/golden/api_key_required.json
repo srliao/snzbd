@@ -1,0 +1,7 @@
+{
+  "body": "API Key Required",
+  "content_type": "text/plain; charset=utf-8",
+  "method": "GET",
+  "query": "mode=get_config&output=json",
+  "status": 403
+}

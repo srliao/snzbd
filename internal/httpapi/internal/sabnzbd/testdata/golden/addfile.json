@@ -1,0 +1,12 @@
+{
+  "body": {
+    "nzo_ids": [
+      "9bb0af9a-5f67-49a4-b69e-29453f857efa"
+    ],
+    "status": true
+  },
+  "content_type": "application/json; charset=utf-8",
+  "method": "POST",
+  "query": "mode=addfile&cat=tv&priority=-100&apikey=apikey&output=json",
+  "status": 200
+}
