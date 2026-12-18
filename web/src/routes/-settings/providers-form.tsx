@@ -34,7 +34,7 @@ export function ProvidersForm({ settings }: { settings: Settings }) {
 
   return (
     <form onSubmit={onSubmit} aria-label="Providers" className="space-y-4">
-      <p className="text-sm text-muted-foreground">Provider changes apply after a restart.</p>
+      <p className="text-sm text-muted-foreground">Saving changed providers reconnects every provider.</p>
       {fields.length === 0 && <p className="text-sm">No providers yet. Nothing downloads until you add one.</p>}
       {fields.map((field, i) => {
         const err = errors.providers?.[i];

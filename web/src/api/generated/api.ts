@@ -673,8 +673,8 @@ export const getPutSettingsUrl = () => {
 
 /**
  * A provider password of "[redacted]" keeps the stored password of the
- * provider with the same host and user. Category and cleanup changes apply
- * at once; provider changes apply at the next restart.
+ * provider with the same host and user. Every change applies at once.
+ * Changed providers reconnect every provider and end any backoff.
  * @summary Replace the settings.
  */
 export const putSettings = async (settings: Settings, options?: Parameters<typeof apiFetch>[1]): Promise<Settings> => {
