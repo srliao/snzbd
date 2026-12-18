@@ -744,6 +744,46 @@ func TestIdleReasons(t *testing.T) {
 	}
 }
 
+// laneFetcher holds one slot for its STAT lane while a Stat runs, as
+// usenet.Pool does, and reads the budget mid-Stat as engine's Idle timer may.
+type laneFetcher struct {
+	*fakeFetcher
+	s *Sched
+}
+
+func (f *laneFetcher) Stat(ctx context.Context, a article.Article) error {
+	c := f.capacity.Add(-1)
+	defer f.capacity.Store(c + 1)
+	f.s.Idle()
+	return f.fakeFetcher.Stat(ctx, a)
+}
+
+// TestPrecheckEndIsNotBackoff: when a pre-check ends, its lane's slots come
+// back, so the time after it is not provider_backoff.
+func TestPrecheckEndIsNotBackoff(t *testing.T) {
+	f := newFetcher(2)
+	f.hold = make(chan *call)
+	lf := &laneFetcher{fakeFetcher: f}
+	s, reg := newSched(t, lf)
+	lf.s = s
+	wait := engine(t.Context(), t, s, work("j", f.synth("j", 1, 2), newFiles()))
+	held := []*call{next(t, f.hold), next(t, f.hold)}
+	if v := s.Precheck(t.Context(), work("p", f.synth("p", 1, 1), newFiles())); v.Err != nil {
+		t.Fatalf("pre-check: %+v", v)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if r := s.Idle(); r != metrics.IdleConnsSaturated {
+		t.Errorf("idle after the pre-check: %v", r)
+	}
+	if got := idleSeconds(t, reg, "provider_backoff"); got != 0 {
+		t.Errorf("provider_backoff seconds %v with no backoff", got)
+	}
+	for _, c := range held {
+		close(c.release)
+	}
+	wait()
+}
+
 func idleSeconds(t *testing.T, reg interface {
 	Gather() ([]*dto.MetricFamily, error)
 }, reason string) float64 {
