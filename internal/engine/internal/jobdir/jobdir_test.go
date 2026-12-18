@@ -435,6 +435,23 @@ func TestAdopt(t *testing.T) {
 	}
 }
 
+// A crash after Adopt and before Publish leaves the job post-processing, and
+// startup recovery clears staging/<id>. The downloaded file must survive it.
+func TestAdoptThenCrashKeepsDownload(t *testing.T) {
+	l, r := newLayout(t)
+	src := filepath.Join(r.incomplete, "j1", "abc123")
+	writeFile(t, src, "movie")
+	if err := l.Adopt("j1", "abc123", "Movie.mkv"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(r.staging, "j1")); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(src); err != nil || string(b) != "movie" {
+		t.Fatalf("download after staging was cleared = %q, %v", b, err)
+	}
+}
+
 func TestScan(t *testing.T) {
 	l, r := newLayout(t)
 	if _, err := l.Create("j1", nil); err != nil {
