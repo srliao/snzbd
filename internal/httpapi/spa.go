@@ -7,8 +7,6 @@ import (
 	"strings"
 )
 
-// spa serves the built UI. A path that is not a file and has no extension is
-// a client route, so it gets index.html; a missing asset stays a 404.
 func spa(ui fs.FS) http.Handler {
 	files := http.FileServerFS(ui)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -4,7 +4,7 @@ generate:
   models: true
 output-options:
   skip-prune: true
-  # The multipart body type would pull in oapi-codegen's runtime; jobs.go reads the form itself.
+  # The multipart body type would pull in oapi-codegen's runtime package.
   exclude-operation-ids: [addJob]
 compatibility:
   always-prefix-enum-values: true

@@ -5,8 +5,6 @@ import (
 	"sync/atomic"
 )
 
-// Probes answer from memory: no disk, no engine lock (design section 9).
-
 func healthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte("ok\n"))

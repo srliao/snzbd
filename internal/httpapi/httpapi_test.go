@@ -36,16 +36,15 @@ import (
 func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
 
 type harness struct {
-	t     *testing.T
-	root  string
-	pool  *enginetest.Pool
-	eng   *engine.Engine
-	ready atomic.Bool
-	diag  atomic.Pointer[Diagnostics]
-	srv   *httptest.Server
-	// api checks every response against openapi.yaml.
-	api  *http.Client
-	stop func()
+	t         *testing.T
+	root      string
+	pool      *enginetest.Pool
+	eng       *engine.Engine
+	ready     atomic.Bool
+	diag      atomic.Pointer[Diagnostics]
+	srv       *httptest.Server
+	validated *http.Client
+	stop      func()
 }
 
 func newHarness(t *testing.T) *harness {
@@ -84,7 +83,7 @@ func newHarness(t *testing.T) *harness {
 	metricsH := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "snzbd_up 1\n") })
 	h.srv = httptest.NewServer(New(h.eng, ui, metricsH, func() Diagnostics { return *h.diag.Load() }, &h.ready, WithLogger(log)))
 	t.Cleanup(h.srv.Close)
-	h.api = &http.Client{Transport: &validating{t: t, router: specRouter(t), next: http.DefaultTransport}}
+	h.validated = &http.Client{Transport: &validating{t: t, router: specRouter(t), next: http.DefaultTransport}}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -120,8 +119,6 @@ func specRouter(t *testing.T) routers.Router {
 	return r
 }
 
-// validating fails the test when a response does not match openapi.yaml,
-// including a status the spec does not list.
 type validating struct {
 	t      *testing.T
 	router routers.Router
@@ -168,8 +165,6 @@ func (h *harness) eventually(what string, cond func() bool) {
 	}
 }
 
-// do sends a request through the validating client and decodes a JSON body
-// into out when out is not nil.
 func (h *harness) do(method, path string, body io.Reader, contentType string, out any) int {
 	h.t.Helper()
 	req, err := http.NewRequestWithContext(h.t.Context(), method, h.srv.URL+path, body)
@@ -179,7 +174,7 @@ func (h *harness) do(method, path string, body io.Reader, contentType string, ou
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	resp, err := h.api.Do(req)
+	resp, err := h.validated.Do(req)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -205,7 +200,6 @@ func (h *harness) json(method, path string, in, out any) int {
 	return h.do(method, path, bytes.NewReader(b), "application/json", out)
 }
 
-// add uploads data as the nzb file with the extra form fields.
 func (h *harness) add(filename string, data []byte, fields map[string]string, out any) int {
 	h.t.Helper()
 	var buf bytes.Buffer
@@ -411,7 +405,6 @@ func TestSettingsMaskRoundTrip(t *testing.T) {
 		t.Fatalf("put with password: %d %+v", code, s)
 	}
 
-	// The UI sends back what it got, with another provider added in front.
 	s.Providers = append([]Provider{{Host: "fill.example.com", Port: 563, User: "u", Password: "pw2", Connections: 5, Group: 1, PipelineDepth: 2}}, s.Providers...)
 	s.Providers[1].Connections = 30
 	if code := h.json(http.MethodPut, "/api/v1/settings", s, &s); code != http.StatusOK {
@@ -431,7 +424,6 @@ func TestSettingsMaskRoundTrip(t *testing.T) {
 		t.Fatalf("categories: %+v", cs)
 	}
 
-	// A mask for a host with no stored password cannot keep anything.
 	s.Providers[1].Host = "other.example.com"
 	var e Error
 	if code := h.json(http.MethodPut, "/api/v1/settings", s, &e); code != http.StatusUnprocessableEntity || e.Fields == nil || (*e.Fields)[0].Field != "providers[1].password" {
@@ -457,17 +449,14 @@ func TestSettingsErrors(t *testing.T) {
 	}
 }
 
-func TestErrorStatus(t *testing.T) {
+// The routes cannot reach these errors with a test engine on one filesystem.
+func TestErrorStatusUnreachableByRoute(t *testing.T) {
 	a := &api{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	for _, c := range []struct {
 		err  error
 		want int
 	}{
-		{fmt.Errorf("%w: eof", engine.ErrInvalidNZB), http.StatusBadRequest},
-		{fmt.Errorf("%w: x", engine.ErrNotFound), http.StatusNotFound},
-		{fmt.Errorf("check: %w", &settings.ValidationError{Fields: []settings.FieldError{{Field: "f", Msg: "m"}}}), http.StatusUnprocessableEntity},
 		{fmt.Errorf("%w: tv is on device 2", engine.ErrCrossDevice), http.StatusUnprocessableEntity},
-		{engine.ErrShuttingDown, http.StatusServiceUnavailable},
 		{errors.New("disk on fire"), http.StatusInternalServerError},
 	} {
 		w := httptest.NewRecorder()
@@ -519,7 +508,6 @@ func TestOpenAPIDocument(t *testing.T) {
 	}
 }
 
-// plain fetches without spec validation, for routes outside the API.
 func (h *harness) plain(path string) (int, string, string) {
 	h.t.Helper()
 	req, _ := http.NewRequestWithContext(h.t.Context(), http.MethodGet, h.srv.URL+path, nil)

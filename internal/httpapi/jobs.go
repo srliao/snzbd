@@ -13,8 +13,12 @@ import (
 	"github.com/srliao/snzbd/internal/engine"
 )
 
-// maxNZB caps an upload: nzb.Parse holds about 8x the file in memory.
-const maxNZB = 64 << 20
+// nzb.Parse has no input limit, so the upload is capped here.
+const (
+	maxNZB = 64 << 20
+	// formSlack leaves room for the multipart fields around the file.
+	formSlack = 1 << 20
+)
 
 const (
 	defaultPerPage = 50
@@ -71,8 +75,7 @@ func (a *api) list(w http.ResponseWriter, r *http.Request, final bool) {
 }
 
 func (a *api) addJob(w http.ResponseWriter, r *http.Request) {
-	// The form fields around the file get a little room above the file cap.
-	r.Body = http.MaxBytesReader(w, r.Body, maxNZB+1<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, maxNZB+formSlack)
 	if err := r.ParseMultipartForm(maxNZB); err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			tooLarge(w)

@@ -55,7 +55,7 @@ func New(eng *engine.Engine, ui fs.FS, metrics http.Handler, diag func() Diagnos
 	// Without this, an unknown API path would fall through to the UI.
 	mux.HandleFunc("GET /api/", notFound)
 
-	// The SABnzbd API (httpapi/sabnzbd) mounts here: mux.Handle("/api", ...).
+	// Mount point for the SABnzbd API (httpapi/sabnzbd, next PR): mux.Handle("/api", ...).
 
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.Handle("GET /readyz", readyz(ready))
@@ -74,8 +74,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// writeErr maps an engine or settings error to its status (design section 9,
-// Failure).
 func (a *api) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var verr *settings.ValidationError
 	switch {

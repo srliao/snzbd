@@ -168,7 +168,6 @@ func run(work, addr string, perf bool) error {
 	return err
 }
 
-// specRouter loads the spec the handler itself serves at /api/v1/openapi.json.
 func specRouter(ctx context.Context, h http.Handler) (routers.Router, error) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/openapi.json", nil))
@@ -215,11 +214,11 @@ func validate(next http.Handler, router routers.Router, bad *atomic.Int64) http.
 	})
 }
 
-// measure takes the probes' latency first with nothing held, then while a
-// DELETE waits inside the engine's lock for SQLite's write lock.
 func measure(ctx context.Context, base, dbPath string, nzb []byte, eng *engine.Engine) error {
 	const n = 2000
 	c := &http.Client{Timeout: 5 * time.Second}
+	// The delete waits as long as the SQLite lock is held.
+	noTimeout := &http.Client{}
 	waitReady := time.Now().Add(10 * time.Second)
 	for time.Now().Before(waitReady) {
 		if code, _ := get(ctx, c, base+"/readyz"); code == http.StatusOK {
@@ -258,12 +257,9 @@ func measure(ctx context.Context, base, dbPath string, nzb []byte, eng *engine.E
 
 	delDone := make(chan int, 1)
 	go func() {
-		// No client timeout: the delete waits as long as the lock is held.
-		code, _ := do(ctx, http.DefaultClient, http.MethodDelete, base+"/api/v1/jobs/"+id, nil, "")
+		code, _ := do(ctx, noTimeout, http.MethodDelete, base+"/api/v1/jobs/"+id, nil, "")
 		delDone <- code
 	}()
-	// Status takes the same lock as the delete's transition, so a stuck
-	// status call shows the delete is inside it.
 	time.Sleep(100 * time.Millisecond)
 	held := make(chan struct{})
 	go func() { _ = eng.Status(); close(held) }()

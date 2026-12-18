@@ -9,8 +9,6 @@ import (
 	"github.com/srliao/snzbd/internal/core/settings"
 )
 
-// mask stands in for a set password in responses. A PUT that sends it back
-// keeps the stored password.
 const mask = "[redacted]"
 
 const maxSettingsBody = 1 << 20
@@ -66,9 +64,6 @@ func settingsDTO(s settings.Settings) Settings {
 	return out
 }
 
-// fromDTO turns a PUT body into settings. A masked password takes the
-// stored password of the provider with the same host and user, so moving
-// or removing other providers does not lose it.
 func fromDTO(in Settings, stored settings.Settings) (settings.Settings, error) {
 	s := settings.Settings{
 		Providers:  make([]settings.Provider, len(in.Providers)),
