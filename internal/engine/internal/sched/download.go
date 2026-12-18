@@ -52,7 +52,12 @@ const (
 	roleData role = iota
 	roleIndex
 	roleVolume
+	// roleUnknown is a file the probe could not identify: its first article
+	// was lost and its name does not say what it is, so it may be par2.
+	roleUnknown
 )
+
+func (ro role) mayBeData() bool { return ro == roleData || ro == roleUnknown }
 
 type plan struct {
 	probing      bool
@@ -77,6 +82,28 @@ func (p *plan) setSets(sets []par2.Set) {
 	for k, s := range sets {
 		p.role[s.IndexFile], p.setOf[s.IndexFile] = roleIndex, k
 	}
+}
+
+// uncovered reports whether a loss in file f decides the job: f is payload
+// known to be in no par2 set, and every par2 file is identified and every
+// set matched, so nothing can repair it.
+func (r *run) uncovered(f int) bool {
+	p := &r.plan
+	name := r.files[f].Name
+	if p.probing || p.role[f] != roleData || p.setOf[f] >= 0 || kindOf(name) == kindSidecar {
+		return false
+	}
+	for g, ro := range p.role {
+		if ro == roleUnknown && p.setOf[g] < 0 {
+			return false
+		}
+	}
+	for k, ix := range p.index {
+		if ix == nil || !p.fullyMatched[k] || slices.ContainsFunc(ix.Files, func(e par2.Entry) bool { return e.Name == name }) {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *plan) indexSet(f int) int {
@@ -181,7 +208,7 @@ func (r *run) requestPlan() {
 		r.request(s.IndexFile, 0, len(r.files[s.IndexFile].Segments))
 	}
 	for f, ro := range r.plan.role {
-		if ro == roleData {
+		if ro.mayBeData() {
 			r.request(f, 0, len(r.files[f].Segments))
 		}
 	}
@@ -263,6 +290,10 @@ func (s *Sched) handle(r *run, ev event) {
 		if ev.seg == 0 {
 			s.probe(r, ev.file, false)
 		}
+		if r.uncovered(ev.file) {
+			s.failFast(r, "fail fast: no par2 set covers the missing article", "file", r.files[ev.file].Name)
+			return
+		}
 		s.assess(r, r.plan.setOf[ev.file])
 	case evSettled:
 		if s.pending(r, ev.file) {
@@ -289,6 +320,8 @@ func (s *Sched) probe(r *run, f int, onDisk bool) {
 		if par2.IsPar2(head[:]) {
 			p.magic = append(p.magic, f)
 		}
+	} else if kindOf(r.files[f].Name) == kindUnlisted {
+		p.role[f] = roleUnknown
 	}
 	p.probeLeft--
 	if p.probeLeft > 0 {
@@ -345,7 +378,7 @@ func (s *Sched) match(r *run, k int) {
 	ix := p.index[k]
 	var files []int
 	for f, ro := range p.role {
-		if ro == roleData {
+		if ro.mayBeData() {
 			files = append(files, f)
 		}
 	}
@@ -400,7 +433,11 @@ func (s *Sched) assess(r *run, k int) {
 		return
 	}
 	r.par2 = &job.Par2Blocks{Needed: b.Needed, Available: b.Available}
-	r.log.Info("fail fast: par2 cannot repair the missing articles", "set", r.plan.sets[k].Name, "needed", b.Needed, "available", b.Available)
+	s.failFast(r, "fail fast: par2 cannot repair the missing articles", "set", r.plan.sets[k].Name, "needed", b.Needed, "available", b.Available)
+}
+
+func (s *Sched) failFast(r *run, msg string, args ...any) {
+	r.log.Info(msg, args...)
 	s.mu.Lock()
 	r.failed = true
 	r.queue = nil
@@ -417,6 +454,12 @@ func (s *Sched) queueRecoveryVolumes(r *run) bool {
 		}
 	}
 	lost := s.lostCopy(r)
+	for f := range lost {
+		if r.uncovered(f) {
+			s.failFast(r, "no par2 set covers the missing articles", "file", r.files[f].Name)
+			return false
+		}
+	}
 	unknownLoss := false
 	damaged := make([]bool, len(p.sets))
 	for f := range lost {
