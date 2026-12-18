@@ -26,6 +26,7 @@ type Layout struct {
 	device    func(path string) (uint64, error)
 	fsync     func(*os.File) error
 	rename    func(src, dst string) error
+	link      func(src, dst string) error
 	removeAll func(path string) error
 
 	mu   sync.Mutex
@@ -56,6 +57,7 @@ func New(incomplete, staging, complete string, opts ...Option) (*Layout, error) 
 		device:     statDevice,
 		fsync:      (*os.File).Sync,
 		rename:     os.Rename,
+		link:       os.Link,
 		removeAll:  os.RemoveAll,
 		dirs:       map[job.ID]*Dir{},
 	}

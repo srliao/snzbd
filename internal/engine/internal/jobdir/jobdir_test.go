@@ -404,31 +404,45 @@ func TestPublishCrossDevice(t *testing.T) {
 	}
 }
 
+func crossDevice(l *Layout) {
+	l.link = func(a, b string) error { return &os.LinkError{Op: "link", Old: a, New: b, Err: syscall.EXDEV} }
+}
+
 func TestAdopt(t *testing.T) {
-	for _, crossDevice := range []bool{false, true} {
+	for _, xdev := range []bool{false, true} {
 		l, r := newLayout(t)
-		if crossDevice {
-			l.rename = func(a, b string) error {
-				if filepath.Ext(a) == ".adopt" {
-					return os.Rename(a, b)
+		if xdev {
+			crossDevice(l)
+		}
+		src := filepath.Join(r.incomplete, "j1", "abc123")
+		dst := filepath.Join(r.staging, "j1", "Movie.mkv")
+		writeFile(t, src, "movie")
+		writeFile(t, dst+".adopt", "short")
+		check := func(want string) {
+			t.Helper()
+			for _, p := range []string{src, dst} {
+				if b, err := os.ReadFile(p); err != nil || string(b) != want {
+					t.Fatalf("xdev=%v: %s = %q, %v, want %q", xdev, p, b, err, want)
 				}
-				return &os.LinkError{Op: "rename", Old: a, New: b, Err: syscall.EXDEV}
+			}
+			if stg, _ := os.ReadDir(filepath.Dir(dst)); len(stg) != 1 {
+				t.Fatalf("xdev=%v: staging has %d entries, want 1", xdev, len(stg))
 			}
 		}
-		writeFile(t, filepath.Join(r.incomplete, "j1", "abc123"), "movie")
 		for range 2 {
 			if err := l.Adopt("j1", "abc123", "Movie.mkv"); err != nil {
-				t.Fatalf("crossDevice=%v: Adopt = %v", crossDevice, err)
+				t.Fatalf("xdev=%v: Adopt = %v", xdev, err)
 			}
+			check("movie")
 		}
-		if b, err := os.ReadFile(filepath.Join(r.staging, "j1", "Movie.mkv")); err != nil || string(b) != "movie" {
-			t.Fatalf("crossDevice=%v: adopted = %q, %v", crossDevice, b, err)
+		if err := os.Remove(src); err != nil {
+			t.Fatal(err)
 		}
-		left, _ := os.ReadDir(filepath.Join(r.incomplete, "j1"))
-		stg, _ := os.ReadDir(filepath.Join(r.staging, "j1"))
-		if len(left) != 0 || len(stg) != 1 {
-			t.Fatalf("crossDevice=%v: incomplete has %d, staging has %d entries", crossDevice, len(left), len(stg))
+		writeFile(t, src, "repaired")
+		if err := l.Adopt("j1", "abc123", "Movie.mkv"); err != nil {
+			t.Fatalf("xdev=%v: Adopt after src changed = %v", xdev, err)
 		}
+		check("repaired")
 		if err := l.Adopt("j1", "../../x", "y"); err == nil {
 			t.Fatal("Adopt outside the job folder succeeded")
 		}
@@ -438,17 +452,22 @@ func TestAdopt(t *testing.T) {
 // A crash after Adopt and before Publish leaves the job post-processing, and
 // startup recovery clears staging/<id>. The downloaded file must survive it.
 func TestAdoptThenCrashKeepsDownload(t *testing.T) {
-	l, r := newLayout(t)
-	src := filepath.Join(r.incomplete, "j1", "abc123")
-	writeFile(t, src, "movie")
-	if err := l.Adopt("j1", "abc123", "Movie.mkv"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(filepath.Join(r.staging, "j1")); err != nil {
-		t.Fatal(err)
-	}
-	if b, err := os.ReadFile(src); err != nil || string(b) != "movie" {
-		t.Fatalf("download after staging was cleared = %q, %v", b, err)
+	for _, xdev := range []bool{false, true} {
+		l, r := newLayout(t)
+		if xdev {
+			crossDevice(l)
+		}
+		src := filepath.Join(r.incomplete, "j1", "abc123")
+		writeFile(t, src, "movie")
+		if err := l.Adopt("j1", "abc123", "Movie.mkv"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(filepath.Join(r.staging, "j1")); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(src); err != nil || string(b) != "movie" {
+			t.Fatalf("xdev=%v: download after staging was cleared = %q, %v", xdev, b, err)
+		}
 	}
 }
 

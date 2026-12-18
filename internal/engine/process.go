@@ -80,7 +80,7 @@ func (e *Engine) runPostproc(ctx context.Context, ent *entry, damaged bool, ente
 	return e.post.Run(ctx, postproc.Input{Log: ent.log, Dir: dir.Path(), Stage: stage, Damaged: damaged, Enter: enter})
 }
 
-// publish moves the final files into staging, then staging into
+// publish adopts the final files into staging, then moves staging into
 // complete/<category folder>/<name>. The moving transition records the
 // path before the rename, so history shows the real folder even after a
 // crash.
