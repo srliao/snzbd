@@ -12,8 +12,7 @@ import (
 type segState uint8
 
 const (
-	// segHeld is a recovery volume segment nobody asked for yet.
-	segHeld segState = iota
+	segUnrequested segState = iota
 	segQueued
 	segInFlight
 	segDone
@@ -25,9 +24,9 @@ type ref struct{ file, seg int }
 type evKind uint8
 
 const (
-	evHead     evKind = iota // segment 0 is on disk
-	evLost                   // a segment is missing or damaged for good
-	evComplete               // every requested segment of the file is done or lost
+	evFirstSegmentDone evKind = iota
+	evLost
+	evSettled
 )
 
 type event struct {
@@ -35,9 +34,7 @@ type event struct {
 	file, seg int
 }
 
-// maxTries bounds fetches of an article whose error is neither missing nor
-// storage nor provider trouble, such as a timeout on every provider.
-const maxTries = 3
+const maxOtherErrorTries = 3
 
 type fetched struct {
 	res     article.Result
@@ -45,14 +42,12 @@ type fetched struct {
 	storage bool
 }
 
-// writer remembers the first write error, so a Fetch error is classed as
-// storage trouble no matter how the pool wraps it.
-type writer struct {
+type recordingWriter struct {
 	w   io.WriterAt
 	err error
 }
 
-func (w *writer) WriteAt(p []byte, off int64) (int, error) {
+func (w *recordingWriter) WriteAt(p []byte, off int64) (int, error) {
 	n, err := w.w.WriteAt(p, off)
 	if err != nil && w.err == nil {
 		w.err = err
@@ -60,14 +55,12 @@ func (w *writer) WriteAt(p []byte, off int64) (int, error) {
 	return n, err
 }
 
-// reader reads never-written bytes past the end as zeros, so a file with a
-// missing tail article still parses, and remembers the first real error.
-type reader struct {
+type zeroPadReader struct {
 	r   io.ReaderAt
 	err error
 }
 
-func (r *reader) ReadAt(p []byte, off int64) (int, error) {
+func (r *zeroPadReader) ReadAt(p []byte, off int64) (int, error) {
 	n, err := r.r.ReadAt(p, off)
 	if errors.Is(err, io.EOF) {
 		clear(p[n:])
@@ -84,7 +77,7 @@ func (r *run) fetch(f Fetcher, a ref) fetched {
 	if err != nil {
 		return fetched{err: err, storage: true}
 	}
-	w := &writer{w: h}
+	w := &recordingWriter{w: h}
 	res, err := f.Fetch(r.ctx, r.article(a), w)
 	if w.err != nil {
 		return fetched{res: res, err: w.err, storage: true}
@@ -92,10 +85,7 @@ func (r *run) fetch(f Fetcher, a ref) fetched {
 	return fetched{res: res, err: err}
 }
 
-// apply folds one fetch into the tally. A bit is set only when the write
-// succeeded and the CRC did not mismatch. It reports whether the article was
-// given up after maxTries. The caller holds Sched.mu.
-func (r *run) apply(a ref, f fetched) (gaveUp bool) {
+func (r *run) applyLocked(a ref, f fetched) (gaveUp bool) {
 	for _, at := range f.res.Attempts {
 		if at.Kind == article.KindMissing {
 			r.missing[at.Provider]++
@@ -117,7 +107,7 @@ func (r *run) apply(a ref, f fetched) (gaveUp bool) {
 		r.lose(a)
 	case f.err != nil:
 		r.tries[a]++
-		if r.tries[a] < maxTries {
+		if r.tries[a] < maxOtherErrorTries {
 			*st = segQueued
 			r.queue = append(r.queue, a)
 			return false
@@ -134,7 +124,7 @@ func (r *run) apply(a ref, f fetched) (gaveUp bool) {
 			r.progress.Damaged = true
 		}
 		if a.seg == 0 && r.wantHeads {
-			r.events = append(r.events, event{kind: evHead, file: a.file})
+			r.events = append(r.events, event{kind: evFirstSegmentDone, file: a.file})
 		}
 		r.settle(a.file)
 	}
@@ -150,9 +140,9 @@ func (r *run) lose(a ref) {
 }
 
 func (r *run) settle(file int) {
-	r.left[file]--
-	if r.left[file] == 0 {
-		r.events = append(r.events, event{kind: evComplete, file: file})
+	r.unsettled[file]--
+	if r.unsettled[file] == 0 {
+		r.events = append(r.events, event{kind: evSettled, file: file})
 	}
 }
 
@@ -169,8 +159,6 @@ func bitmapLen(segments int) int { return (segments + 7) / 8 }
 
 func bitSet(b []byte, seg int) bool { return b[seg/8]&(1<<(seg%8)) != 0 }
 
-// crcMismatch is false for an article that sent no CRC: yEnc leaves the
-// expected CRC zero then, and that article only marks the job damaged.
 func crcMismatch(res article.Result) bool { return !res.CRCOK && res.ExpectedCRC != 0 }
 
 var outcomes = map[article.Kind]metrics.Outcome{

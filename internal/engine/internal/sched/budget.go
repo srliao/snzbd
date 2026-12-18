@@ -1,8 +1,5 @@
 package sched
 
-// budgetLocked rereads the pool's capacity, because backoff and the STAT lane
-// change it. A capacity of 0 still grants one article, so a pool with no
-// usable provider answers article.ErrNoProvider instead of stalling the job.
 func (s *Sched) budgetLocked() int {
 	c := s.f.Capacity()
 	s.idle.capacity = c
@@ -10,7 +7,6 @@ func (s *Sched) budgetLocked() int {
 	return max(c, 1)
 }
 
-// dispatchLocked grants idle slots to the oldest job with an unsent article.
 func (s *Sched) dispatchLocked() {
 	if !s.gate {
 		return

@@ -25,7 +25,7 @@ func (i instant) Fetch(context.Context, article.Article, io.WriterAt) (article.R
 	return article.Result{CRCOK: true, Attempts: []article.Attempt{{Provider: "p1", Kind: article.KindServed}}}, nil
 }
 func (instant) Stat(context.Context, article.Article) error { return nil }
-func (instant) Capacity() int                                { return 80 }
+func (instant) Capacity() int                               { return 80 }
 
 type nopFiles struct{}
 

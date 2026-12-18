@@ -17,18 +17,16 @@ import (
 	"github.com/srliao/snzbd/internal/metrics"
 )
 
-// run is one active download.
 type run struct {
 	w       Work
 	files   []nzb.File
 	offsets [][]int64
 	log     *slog.Logger
-	ctx     context.Context // cancelled by fail fast
+	ctx     context.Context
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 	wake    chan struct{}
 
-	// Guarded by Sched.mu.
 	queue     []ref
 	inflight  int
 	events    []event
@@ -37,14 +35,13 @@ type run struct {
 	wantHeads bool
 	open      []bool
 	state     [][]segState
-	left      []int // per file: requested segments not yet done or lost
+	unsettled []int
 	size      []int64
 	lost      map[int][]int
 	tries     map[ref]int
 	missing   map[string]int
 	progress  Progress
 
-	// Owned by the Download goroutine.
 	plan plan
 	par2 *job.Par2Blocks
 }
@@ -57,25 +54,21 @@ const (
 	roleVolume
 )
 
-// plan is what the job knows about its par2 sets.
 type plan struct {
-	// probing is true while obfuscated names hide the par2 files, until the
-	// first article of every file has been checked for the par2 magic.
-	probing   bool
-	probeLeft int
-	magic     []int
-	sets      []par2.Set
-	index     []*par2.Index
-	// known marks sets whose Data maps every index entry: fail fast is on.
-	known []bool
-	setOf []int
-	role  []role
+	probing      bool
+	probeLeft    int
+	magic        []int
+	sets         []par2.Set
+	index        []*par2.Index
+	fullyMatched []bool
+	setOf        []int
+	role         []role
 }
 
 func (p *plan) setSets(sets []par2.Set) {
 	p.sets = sets
 	p.index = make([]*par2.Index, len(sets))
-	p.known = make([]bool, len(sets))
+	p.fullyMatched = make([]bool, len(sets))
 	for k, s := range sets {
 		for _, v := range s.Volumes {
 			p.role[v.File], p.setOf[v.File] = roleVolume, k
@@ -96,20 +89,20 @@ func (p *plan) indexSet(f int) int {
 func newRun(ctx context.Context, w Work) *run {
 	n := len(w.NZB.Files)
 	r := &run{
-		w:        w,
-		files:    w.NZB.Files,
-		offsets:  make([][]int64, n),
-		log:      w.Log,
-		wake:     make(chan struct{}, 1),
-		open:     make([]bool, n),
-		state:    make([][]segState, n),
-		left:     make([]int, n),
-		size:     make([]int64, n),
-		lost:     map[int][]int{},
-		tries:    map[ref]int{},
-		missing:  map[string]int{},
-		progress: Progress{Done: map[int][]byte{}, Damaged: w.Progress.Damaged},
-		plan:     plan{setOf: make([]int, n), role: make([]role, n)},
+		w:         w,
+		files:     w.NZB.Files,
+		offsets:   make([][]int64, n),
+		log:       w.Log,
+		wake:      make(chan struct{}, 1),
+		open:      make([]bool, n),
+		state:     make([][]segState, n),
+		unsettled: make([]int, n),
+		size:      make([]int64, n),
+		lost:      map[int][]int{},
+		tries:     map[ref]int{},
+		missing:   map[string]int{},
+		progress:  Progress{Done: map[int][]byte{}, Damaged: w.Progress.Damaged},
+		plan:      plan{setOf: make([]int, n), role: make([]role, n)},
 	}
 	if r.log == nil {
 		r.log = slog.New(slog.DiscardHandler)
@@ -145,7 +138,7 @@ func newRun(ctx context.Context, w Work) *run {
 		for f := range bySize {
 			bySize[f] = f
 		}
-		slices.SortStableFunc(bySize, func(a, b int) int { return cmp.Compare(r.nzbSize(a), r.nzbSize(b)) })
+		slices.SortStableFunc(bySize, func(a, b int) int { return cmp.Compare(r.encodedSize(a), r.encodedSize(b)) })
 		for _, f := range bySize {
 			r.request(f, 0, 1)
 		}
@@ -156,38 +149,33 @@ func newRun(ctx context.Context, w Work) *run {
 
 	for f := range r.files {
 		if r.wantHeads && r.state[f][0] == segDone {
-			r.events = append(r.events, event{kind: evHead, file: f})
+			r.events = append(r.events, event{kind: evFirstSegmentDone, file: f})
 		}
-		if r.left[f] == 0 && r.requested(f) {
-			r.events = append(r.events, event{kind: evComplete, file: f})
+		if r.unsettled[f] == 0 && r.requested(f) {
+			r.events = append(r.events, event{kind: evSettled, file: f})
 		}
 	}
 	return r
 }
 
-// request queues file f's held segments in [from, to) and reports whether it
-// queued any. Before registration it needs no lock; after, Sched.mu.
 func (r *run) request(f, from, to int) bool {
 	queued := false
 	for k := from; k < to; k++ {
-		if r.state[f][k] == segHeld {
+		if r.state[f][k] == segUnrequested {
 			r.state[f][k] = segQueued
 			r.queue = append(r.queue, ref{f, k})
-			r.left[f]++
+			r.unsettled[f]++
 			queued = true
 		}
 	}
 	return queued
 }
 
-// nzbSize is file f's size by the NZB, which counts encoded bytes.
-func (r *run) nzbSize(f int) int64 {
+func (r *run) encodedSize(f int) int64 {
 	last := len(r.offsets[f]) - 1
 	return r.offsets[f][last] + r.files[f].Segments[last].Bytes
 }
 
-// requestPlan queues the par2 index files, then the data files. Recovery
-// volumes stay held until the damage needs them.
 func (r *run) requestPlan() {
 	for _, s := range r.plan.sets {
 		r.request(s.IndexFile, 0, len(r.files[s.IndexFile].Segments))
@@ -199,7 +187,7 @@ func (r *run) requestPlan() {
 	}
 }
 
-func (r *run) requested(f int) bool { return !slices.Contains(r.state[f], segHeld) }
+func (r *run) requested(f int) bool { return !slices.Contains(r.state[f], segUnrequested) }
 
 func (r *run) article(a ref) article.Article {
 	seg := r.files[a.file].Segments[a.seg]
@@ -236,7 +224,7 @@ func (s *Sched) Download(ctx context.Context, w Work) Outcome {
 		for _, ev := range evs {
 			s.handle(r, ev)
 		}
-		if settled && len(evs) == 0 && !s.decide(r) {
+		if settled && len(evs) == 0 && !s.queueRecoveryVolumes(r) {
 			break
 		}
 	}
@@ -269,15 +257,14 @@ func (s *Sched) await(ctx context.Context, r *run) (evs []event, settled, halted
 
 func (s *Sched) handle(r *run, ev event) {
 	switch ev.kind {
-	case evHead:
+	case evFirstSegmentDone:
 		s.probe(r, ev.file, true)
 	case evLost:
 		if ev.seg == 0 {
 			s.probe(r, ev.file, false)
 		}
 		s.assess(r, r.plan.setOf[ev.file])
-	case evComplete:
-		// The probe may have requested more of the file since the event.
+	case evSettled:
 		if s.pending(r, ev.file) {
 			return
 		}
@@ -288,9 +275,6 @@ func (s *Sched) handle(r *run, ev event) {
 	}
 }
 
-// probe checks a file's first article for the par2 magic while obfuscated
-// names may hide the par2 files. Only first articles are fetched until every
-// file is probed, so no recovery volume is fetched past its first article.
 func (s *Sched) probe(r *run, f int, onDisk bool) {
 	p := &r.plan
 	if !p.probing {
@@ -299,7 +283,7 @@ func (s *Sched) probe(r *run, f int, onDisk bool) {
 	if onDisk {
 		var head [8]byte
 		if err := s.read(r, f, func(ra io.ReaderAt) { _, _ = ra.ReadAt(head[:], 0) }); err != nil {
-			s.storageFailed(r, f, err)
+			s.abandonFile(r, f, err)
 			return
 		}
 		if par2.IsPar2(head[:]) {
@@ -319,7 +303,7 @@ func (s *Sched) probe(r *run, f int, onDisk bool) {
 	r.requestPlan()
 	var ready []int
 	for k, set := range sets {
-		if r.left[set.IndexFile] == 0 {
+		if r.unsettled[set.IndexFile] == 0 {
 			ready = append(ready, k)
 		}
 	}
@@ -336,7 +320,7 @@ func (s *Sched) parseIndex(r *run, k int) {
 	size := r.size[f]
 	s.mu.Unlock()
 	if size == 0 {
-		size = r.nzbSize(f)
+		size = r.encodedSize(f)
 	}
 	var (
 		ix  par2.Index
@@ -345,7 +329,7 @@ func (s *Sched) parseIndex(r *run, k int) {
 	err := s.read(r, f, func(ra io.ReaderAt) { ix, bad = par2.ParseIndex(ra, size) })
 	switch {
 	case err != nil:
-		s.storageFailed(r, f, err)
+		s.abandonFile(r, f, err)
 		return
 	case bad != nil:
 		r.log.Warn("par2 index unreadable; fail fast stays off for its set", "file", r.files[f].Name, "err", bad)
@@ -356,8 +340,6 @@ func (s *Sched) parseIndex(r *run, k int) {
 	s.assess(r, k)
 }
 
-// match fills set k's Data: by name, then by the hash of the first 16 KiB of
-// files whose first article is on disk.
 func (s *Sched) match(r *run, k int) {
 	p := &r.plan
 	ix := p.index[k]
@@ -377,9 +359,9 @@ func (s *Sched) match(r *run, k int) {
 			if _, ok := got[c]; ok || !s.segDone(r, f, 0) {
 				continue
 			}
-			head := make([]byte, 16<<10)
+			head := make([]byte, hash16k)
 			if err := s.read(r, f, func(ra io.ReaderAt) { _, _ = ra.ReadAt(head, 0) }); err != nil {
-				s.storageFailed(r, f, err)
+				s.abandonFile(r, f, err)
 				return
 			}
 			cs[c].Head = head
@@ -394,13 +376,13 @@ func (s *Sched) match(r *run, k int) {
 		}
 	}
 	p.sets[k].Data = data
-	p.known[k] = len(got) == len(ix.Files)
+	p.fullyMatched[k] = len(got) == len(ix.Files)
 }
 
 func (s *Sched) pending(r *run, f int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return r.left[f] > 0
+	return r.unsettled[f] > 0
 }
 
 func (s *Sched) segDone(r *run, f, seg int) bool {
@@ -409,9 +391,8 @@ func (s *Sched) segDone(r *run, f, seg int) bool {
 	return r.state[f][seg] == segDone
 }
 
-// assess fails the job fast when set k can no longer be repaired.
 func (s *Sched) assess(r *run, k int) {
-	if k < 0 || !r.plan.known[k] {
+	if k < 0 || !r.plan.fullyMatched[k] {
 		return
 	}
 	b := par2.Assess(r.plan.sets[k], *r.plan.index[k], r.files, s.lostCopy(r))
@@ -428,12 +409,10 @@ func (s *Sched) assess(r *run, k int) {
 	r.cancel()
 }
 
-// decide runs when every requested article is done or lost. It queues the
-// recovery volumes the damage needs and reports whether it queued any.
-func (s *Sched) decide(r *run) bool {
+func (s *Sched) queueRecoveryVolumes(r *run) bool {
 	p := &r.plan
 	for k := range p.sets {
-		if p.index[k] != nil && !p.known[k] {
+		if p.index[k] != nil && !p.fullyMatched[k] {
 			s.match(r, k)
 		}
 	}
@@ -441,7 +420,7 @@ func (s *Sched) decide(r *run) bool {
 	unknownLoss := false
 	damaged := make([]bool, len(p.sets))
 	for f := range lost {
-		if k := p.setOf[f]; k >= 0 && p.known[k] {
+		if k := p.setOf[f]; k >= 0 && p.fullyMatched[k] {
 			damaged[k] = true
 		} else {
 			unknownLoss = true
@@ -458,7 +437,7 @@ func (s *Sched) decide(r *run) bool {
 				held = append(held, v)
 			}
 		}
-		if !p.known[k] {
+		if !p.fullyMatched[k] {
 			if unknownLoss {
 				for _, v := range held {
 					more = append(more, v.File)
@@ -517,8 +496,6 @@ func (s *Sched) lostCopy(r *run) map[int][]int {
 	return out
 }
 
-// read opens file f for fn and returns the first storage error from opening,
-// reading or, when read had to reopen it, closing it.
 func (s *Sched) read(r *run, f int, fn func(io.ReaderAt)) error {
 	s.mu.Lock()
 	reopened := !r.open[f]
@@ -526,7 +503,7 @@ func (s *Sched) read(r *run, f int, fn func(io.ReaderAt)) error {
 	s.mu.Unlock()
 	h, err := r.w.Files.Open(f)
 	if err == nil {
-		rd := &reader{r: h}
+		rd := &zeroPadReader{r: h}
 		fn(rd)
 		err = rd.err
 	}
@@ -539,7 +516,6 @@ func (s *Sched) read(r *run, f int, fn func(io.ReaderAt)) error {
 	return err
 }
 
-// closeFile calls Files.Done on file f when it is open.
 func (s *Sched) closeFile(r *run, f int) {
 	s.mu.Lock()
 	open := r.open[f]
@@ -550,13 +526,11 @@ func (s *Sched) closeFile(r *run, f int) {
 	}
 	if err := r.w.Files.Done(f); err != nil {
 		s.m.StorageError(metrics.OpSync, err)
-		s.storageFailed(r, f, err)
+		s.abandonFile(r, f, err)
 	}
 }
 
-// storageFailed stops the job and clears file f's bits: its data may not
-// have reached the disk.
-func (s *Sched) storageFailed(r *run, f int, err error) {
+func (s *Sched) abandonFile(r *run, f int, err error) {
 	r.log.Warn("storage error; download interrupted", "file", r.files[f].Name, "err", err)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -594,7 +568,7 @@ func (s *Sched) fetch(r *run, a ref) {
 	s.mu.Lock()
 	s.inflight--
 	r.inflight--
-	gaveUp := r.apply(a, f)
+	gaveUp := r.applyLocked(a, f)
 	if len(r.events) > 0 || r.inflight == 0 {
 		r.signal()
 	}
@@ -603,6 +577,9 @@ func (s *Sched) fetch(r *run, a ref) {
 	s.mu.Unlock()
 	s.observe(f)
 	if gaveUp {
-		r.log.Warn("article given up", "message_id", r.files[a.file].Segments[a.seg].MessageID, "tries", maxTries, "err", f.err)
+		r.log.Warn("article given up", "message_id", r.files[a.file].Segments[a.seg].MessageID, "tries", maxOtherErrorTries, "err", f.err)
 	}
 }
+
+// hash16k is how much of a file par2's Hash16k covers.
+const hash16k = 16 << 10

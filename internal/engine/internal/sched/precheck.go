@@ -13,14 +13,10 @@ import (
 	"github.com/srliao/snzbd/internal/core/par2"
 )
 
-// statWorkers bounds concurrent STATs; the pool pipelines them on its STAT
-// lane, which has a few connections.
 const statWorkers = 16
 
-// maxIndexSize bounds the par2 index a pre-check holds in memory.
 const maxIndexSize = 32 << 20
 
-// Verdict is what a pre-check learned about a queued job.
 type Verdict struct {
 	job.Precheck
 	// Reason is job.ReasonMissingArticles when par2 cannot repair what is missing.
@@ -30,9 +26,7 @@ type Verdict struct {
 	Err error
 }
 
-// Precheck STATs every article of w, then fetches each damaged set's par2
-// index into memory and asks par2.Assess whether the damage is repairable.
-// It writes nothing to w.Files.
+// Precheck writes nothing to w.Files.
 func (s *Sched) Precheck(ctx context.Context, w Work) Verdict {
 	s.mu.Lock()
 	s.prechecks++
@@ -129,7 +123,6 @@ feed:
 	return v
 }
 
-// fetchIndex fetches the present articles of file f into memory and parses them.
 func (s *Sched) fetchIndex(r *run, f int, lost map[int][]int) (par2.Index, error) {
 	m := &memFile{}
 	var size int64
@@ -146,11 +139,10 @@ func (s *Sched) fetchIndex(r *run, f int, lost map[int][]int) (par2.Index, error
 	if size == 0 {
 		size = int64(len(m.b))
 	}
-	var ra io.ReaderAt = &reader{r: m}
+	var ra io.ReaderAt = &zeroPadReader{r: m}
 	return par2.ParseIndex(ra, size)
 }
 
-// memFile is an in-memory file that grows on write.
 type memFile struct {
 	mu sync.Mutex
 	b  []byte

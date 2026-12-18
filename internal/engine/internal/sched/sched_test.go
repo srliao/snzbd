@@ -21,7 +21,6 @@ import (
 	"github.com/srliao/snzbd/internal/metrics"
 )
 
-// set1 file indexes, in the folder's name order.
 const (
 	mkv = iota
 	nfo
@@ -43,7 +42,6 @@ func TestNextJobStartsOnlyWhileTheFirstJobsTailDrains(t *testing.T) {
 	for range 3 {
 		held = append(held, next(t, f.hold))
 	}
-	// Each freed slot goes to job a while it has an unsent article.
 	for i, want := range []string{msgID("a-0.bin", 3), msgID("a-0.bin", 4)} {
 		close(held[i].release)
 		if c := next(t, f.hold); c.a.MessageID != want {
@@ -52,14 +50,12 @@ func TestNextJobStartsOnlyWhileTheFirstJobsTailDrains(t *testing.T) {
 			held = append(held, c)
 		}
 	}
-	// a has no unsent article but fills the budget: b may not start yet.
 	noCall(t, f.hold)
 	close(held[2].release)
 	c := next(t, f.hold)
 	if c.a.MessageID != msgID("b-0.bin", 0) {
 		t.Fatalf("first grant after a's last article was sent: %s, want b's first", c.a.MessageID)
 	}
-	// a's tail (articles 3 and 4) is still in flight while b's first article runs.
 	for _, h := range append(held[3:], c) {
 		close(h.release)
 	}
@@ -72,7 +68,6 @@ func TestNextJobStartsOnlyWhileTheFirstJobsTailDrains(t *testing.T) {
 }
 
 func TestCleanDownloadFetchesIndexFirstAndNoVolumes(t *testing.T) {
-	// A budget of 1 makes the start order the grant order.
 	f := newFetcher(1)
 	n, src := f.dir(t, "set1", 4096)
 	fs := newFiles()
@@ -106,7 +101,6 @@ func TestCleanDownloadFetchesIndexFirstAndNoVolumes(t *testing.T) {
 	}
 }
 
-// set1's index, read from the fixture, is the oracle for when fail fast must fire.
 func set1Oracle(t *testing.T, n nzb.NZB) (par2.Set, par2.Index) {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(par2Data, "set1", n.Files[index].Name))
@@ -132,7 +126,6 @@ func TestFailFastFiresExactlyWhenAssessSaysSo(t *testing.T) {
 			f.hold = make(chan *call)
 			n, _ := f.dir(t, "set1", 4096)
 			set, ix := set1Oracle(t, n)
-			// First mkv segment index at which the lost prefix is beyond repair.
 			fatal := -1
 			for k := range missing {
 				f.missing[msgID(n.Files[mkv].Name, k)] = true
@@ -165,8 +158,6 @@ func TestFailFastFiresExactlyWhenAssessSaysSo(t *testing.T) {
 					if o.Par2 == nil || o.Par2.Needed != fatal+1 || o.Par2.Available != 15 {
 						t.Errorf("par2 %+v, want needed %d of 15 at the fatal article", o.Par2, fatal+1)
 					}
-					// With a budget of 1, at most the one article granted before
-					// the decision ran may follow the fatal one, and it was cancelled.
 					if len(cancelled) > 1 {
 						t.Errorf("articles after the fatal one: %v", cancelled)
 					}
@@ -177,7 +168,6 @@ func TestFailFastFiresExactlyWhenAssessSaysSo(t *testing.T) {
 					}
 					return
 				case c := <-f.hold:
-					// Hold everything granted after the fatal article; fail fast must cancel it.
 					if fatal >= 0 && lostReleased > fatal {
 						cancelled = append(cancelled, c.a.MessageID)
 						continue
@@ -235,8 +225,6 @@ func TestLostVolumeArticlesFetchMoreVolumes(t *testing.T) {
 	for _, k := range []int{0, 2, 4} {
 		f.missing[msgID(n.Files[mkv].Name, k)] = true
 	}
-	// vol03+4 is picked first; losing three of its five articles costs two
-	// of its four blocks, so one more block must come from vol00+1.
 	for k := range 3 {
 		f.missing[msgID(n.Files[vol03p4].Name, k)] = true
 	}
@@ -504,7 +492,6 @@ func TestResumeSkipsDoneArticles(t *testing.T) {
 		done[k/8] |= 1 << (k % 8)
 	}
 	fs := newFiles()
-	// What the earlier run wrote is on disk.
 	h, _ := fs.Open(mkv)
 	if _, err := h.WriteAt(src[n.Files[mkv].Name][:20*4096], 0); err != nil {
 		t.Fatal(err)

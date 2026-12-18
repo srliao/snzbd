@@ -33,8 +33,6 @@ func (s *Sched) WaitForWork(ctx context.Context) error {
 	return nil
 }
 
-// admittableLocked counts a stopping job's unsent articles too, so a job
-// interrupted by storage or provider trouble blocks admission while it drains.
 func (s *Sched) admittableLocked() bool {
 	if !s.gate || s.reserved || s.inflight >= s.budgetLocked() {
 		return false

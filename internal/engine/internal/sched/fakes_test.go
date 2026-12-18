@@ -28,8 +28,6 @@ func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
 
 const par2Data = "../../../core/par2/testdata"
 
-// fakeFetcher serves registered articles. With hold set, each Fetch waits
-// until the test releases its call or its context ends.
 type fakeFetcher struct {
 	capacity atomic.Int64
 	hold     chan *call
@@ -39,10 +37,9 @@ type fakeFetcher struct {
 	starts  []string
 	tries   map[string]int
 	missing map[string]bool
-	// errs scripts the error of each try of an article; nil serves it.
-	errs  map[string][]error
-	crc   map[string]article.Result
-	stats []string
+	errs    map[string][]error
+	crc     map[string]article.Result
+	stats   []string
 }
 
 type fakeArticle struct {
@@ -138,7 +135,6 @@ func (f *fakeFetcher) started() []string {
 	return slices.Clone(f.starts)
 }
 
-// add registers data as an NZB file cut into segSize segments.
 func (f *fakeFetcher) add(name string, data []byte, segSize int) nzb.File {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -154,7 +150,6 @@ func (f *fakeFetcher) add(name string, data []byte, segSize int) nzb.File {
 
 func msgID(name string, seg int) string { return fmt.Sprintf("%s.%d@test", name, seg) }
 
-// synth is a job of files with n segments of 100 bytes each.
 func (f *fakeFetcher) synth(id string, files, n int) nzb.NZB {
 	var out nzb.NZB
 	for i := range files {
@@ -164,7 +159,6 @@ func (f *fakeFetcher) synth(id string, files, n int) nzb.NZB {
 	return out
 }
 
-// dir is a job made of the real files in a par2 testdata folder.
 func (f *fakeFetcher) dir(t *testing.T, name string, segSize int) (nzb.NZB, map[string][]byte) {
 	t.Helper()
 	ents, err := os.ReadDir(filepath.Join(par2Data, name))
@@ -184,7 +178,6 @@ func (f *fakeFetcher) dir(t *testing.T, name string, segSize int) (nzb.NZB, map[
 	return n, src
 }
 
-// fakeFiles keeps files in memory and records opens and closes.
 type fakeFiles struct {
 	mu        sync.Mutex
 	files     map[int]*memFile
@@ -272,8 +265,6 @@ func newSched(t *testing.T, f Fetcher) (*Sched, *prometheus.Registry) {
 	return New(f, metrics.New(reg)), reg
 }
 
-// engine admits works in order the way the engine's queue loop does, and
-// returns a func that waits for their outcomes.
 func engine(ctx context.Context, t *testing.T, s *Sched, works ...Work) func() []Outcome {
 	t.Helper()
 	outs := make([]Outcome, len(works))
