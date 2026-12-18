@@ -239,3 +239,28 @@ func TestValues(t *testing.T) {
 		t.Errorf("last write timestamp %v is not recent", v)
 	}
 }
+
+func TestForgetProvider(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	m := New(reg)
+	exercise(m)
+	m.ForgetProvider(providers[0])
+	kept := 0
+	for _, mf := range ours(t, reg) {
+		for _, s := range mf.GetMetric() {
+			for _, l := range s.GetLabel() {
+				if l.GetName() != "provider" {
+					continue
+				}
+				if l.GetValue() == providers[0] {
+					t.Errorf("%s still has a series for %s", mf.GetName(), providers[0])
+				} else {
+					kept++
+				}
+			}
+		}
+	}
+	if kept == 0 {
+		t.Error("the other provider's series went too")
+	}
+}

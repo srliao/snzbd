@@ -152,6 +152,22 @@ func (s *Set) ConnState(provider string, configured, open, busy int) {
 	s.connsBusy.WithLabelValues(provider).Set(float64(busy))
 }
 
+// ForgetProvider deletes every series of a provider no longer configured.
+func (s *Set) ForgetProvider(provider string) {
+	l := prometheus.Labels{"provider": provider}
+	s.connsConfigured.DeletePartialMatch(l)
+	s.connsOpen.DeletePartialMatch(l)
+	s.connsBusy.DeletePartialMatch(l)
+	s.backoff.DeletePartialMatch(l)
+	s.backoffs.DeletePartialMatch(l)
+	s.dials.DeletePartialMatch(l)
+	s.articles.DeletePartialMatch(l)
+	s.bytes.DeletePartialMatch(l)
+	s.firstByte.DeletePartialMatch(l)
+	s.fetch.DeletePartialMatch(l)
+	s.slots.DeletePartialMatch(l)
+}
+
 // Dial counts one connection attempt.
 func (s *Set) Dial(provider string, r DialResult) {
 	s.dials.WithLabelValues(provider, r.String()).Inc()
