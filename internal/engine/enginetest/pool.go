@@ -15,7 +15,6 @@ import (
 
 const provider = "enginetest"
 
-// File is one file to post.
 type File struct {
 	Name string
 	Data []byte
@@ -45,7 +44,6 @@ type post struct {
 	stall   bool
 }
 
-// NewPool returns a pool whose Capacity is capacity.
 func NewPool(capacity int) *Pool {
 	return &Pool{capacity: capacity, articles: map[string]*post{}, byName: map[string][]string{}, release: make(chan struct{})}
 }
@@ -111,7 +109,6 @@ func (p *Pool) SetNoProvider(on bool) {
 	p.noProvider = on
 }
 
-// Fetched counts the articles served so far.
 func (p *Pool) Fetched() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()

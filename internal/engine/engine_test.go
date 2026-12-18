@@ -593,3 +593,48 @@ func TestUpdateSettings(t *testing.T) {
 		t.Fatalf("output %q not under the new category folder", j.OutputPath)
 	}
 }
+
+func TestPrecheckFailsUnrepairableWhileQueued(t *testing.T) {
+	h := newHarness(t)
+	h.pool = enginetest.NewPool(1)
+	h.open()
+	// A stalled article fills the budget of one, so the next job waits.
+	busy := h.pool.Post(segSize, enginetest.File{Name: "busy.bin", Data: data(3000, 15)})
+	h.pool.Stall("busy.bin", 0)
+	const set2 = "../core/par2/testdata/set2"
+	entries, err := os.ReadDir(set2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []enginetest.File
+	for _, e := range entries {
+		b, err := os.ReadFile(filepath.Join(set2, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, enginetest.File{Name: e.Name(), Data: b})
+	}
+	// 8 lost 4 KiB blocks against 5 recovery blocks: beyond repair.
+	broken := h.pool.Post(4096, files...)
+	for seg := range 8 {
+		h.pool.Missing("show.s01e02.mkv", seg)
+	}
+	h.start()
+	ida := h.add(busy, "Busy", "tv")
+	h.waitState(ida, job.Downloading)
+	idb := h.add(broken, "Broken", "tv")
+
+	j := h.waitState(idb, job.Failed)
+	if j.Reason != job.ReasonMissingArticles {
+		t.Fatalf("reason = %q, want missing_articles", j.Reason)
+	}
+	rep, err := h.e.Report(t.Context(), idb)
+	if err != nil || rep.Precheck == nil || rep.Precheck.Missing != 8 {
+		t.Fatalf("report precheck = %+v, %v", rep.Precheck, err)
+	}
+	if h.row(ida).State != job.Downloading {
+		t.Fatal("the active download was disturbed")
+	}
+	h.pool.Release()
+	h.waitState(ida, job.Completed)
+}

@@ -241,8 +241,8 @@ func (e *Engine) Run(ctx context.Context) error {
 // admission starts.
 func (e *Engine) reconcile(context.Context) error { return nil }
 
-// wait blocks until ready, called under e.mu, holds. It returns false when
-// ctx ends first.
+// wait blocks until ready holds, calling it under e.mu. It returns false
+// when ctx ends first.
 func (e *Engine) wait(ctx context.Context, ready func() bool) bool {
 	for {
 		e.mu.Lock()
@@ -264,7 +264,6 @@ func (e *Engine) notifyLocked() {
 	e.changed = make(chan struct{})
 }
 
-// startStageLocked registers the stage that will work on ent's files.
 func (e *Engine) startStageLocked(ctx context.Context, ent *entry) context.Context {
 	ctx, cancel := context.WithCancelCause(ctx)
 	ent.stage = &stage{cancel: cancel, done: make(chan struct{})}
@@ -302,7 +301,6 @@ func nzbSize(n nzb.NZB) int64 {
 	return size
 }
 
-// doneBytes sums the segments set in each file's done bitmap.
 func doneBytes(n nzb.NZB, done map[int][]byte) int64 {
 	var sum int64
 	for i, b := range done {
@@ -318,7 +316,6 @@ func doneBytes(n nzb.NZB, done map[int][]byte) int64 {
 	return sum
 }
 
-// oldestLocked returns the first job in queue order that keep accepts.
 func (e *Engine) oldestLocked(keep func(*entry) bool) *entry {
 	var best *entry
 	for _, ent := range e.jobs {
