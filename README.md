@@ -11,4 +11,4 @@ It runs `gofmt -l`, `go vet`, `golangci-lint run`, `go tool go-arch-lint check` 
 
 snzbd is released under the [MIT License](LICENSE).
 
-The container image also ships third-party tools under their own licenses: [par2cmdline-turbo](https://github.com/animetosho/par2cmdline-turbo) (GPL-2.0-or-later), [7-Zip](https://www.7-zip.org/license.txt) (LGPL-2.1-or-later with BSD parts and the unRAR restriction) and RARLAB [unrar](https://www.rarlab.com/) (freeware). The UI components in `web/src/shared/ui` are adapted from [shadcn/ui](https://github.com/shadcn-ui/ui) (MIT).
+The container image also ships third-party software under its own licenses, notably [par2cmdline-turbo](https://github.com/animetosho/par2cmdline-turbo) (GPL-2.0-or-later), [7-Zip](https://www.7-zip.org/license.txt) (LGPL-2.1-or-later with BSD parts and the unRAR restriction) and RARLAB [unrar](https://www.rarlab.com/) (freeware). The UI components in `web/src/shared/ui` are adapted from [shadcn/ui](https://github.com/shadcn-ui/ui) (MIT).
