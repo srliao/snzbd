@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Installs pinned par2, unrar, rar and 7zz into .tools/ for the current platform.
-# rar is only used by tests to build encrypted and multi-volume fixtures.
+# rar is only for tests, which build encrypted and multi-volume fixtures with it.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -12,7 +11,6 @@ case "$(uname -s)-$(uname -m)" in
   *) echo "fetch-tools: unsupported platform $(uname -s)-$(uname -m)" >&2; exit 1 ;;
 esac
 
-# name|platform|url|sha256|binaries to keep (archive paths)
 pins='
 par2|darwin-arm64|https://github.com/animetosho/par2cmdline-turbo/releases/download/v1.5.0/par2cmdline-turbo-1.5.0-macos-arm64.zip|d016436356ef706c50ad5a4ee6316eef8138ab8d8177732ab97b9c2ad95b0990|par2
 par2|linux-amd64|https://github.com/animetosho/par2cmdline-turbo/releases/download/v1.5.0/par2cmdline-turbo-1.5.0-linux-amd64.zip|5a9f64386813456693c2ea1fb7649436fe7544bbdf97fd73b3483dfcc8aca464|par2
@@ -44,12 +42,12 @@ echo "$pins" | while IFS='|' read -r name p url sum bins; do
     echo "fetch-tools: $name sha256 mismatch: got $got, want $sum" >&2
     exit 1
   fi
-  # shellcheck disable=SC2086
+  read -ra keep <<<"$bins"
   case "$file" in
-    *.zip) unzip -q -o "$file" $bins -d "$work/x" ;;
-    *) tar -xf "$file" -C "$work/x" $bins ;;
+    *.zip) unzip -q -o "$file" "${keep[@]}" -d "$work/x" ;;
+    *) tar -xf "$file" -C "$work/x" "${keep[@]}" ;;
   esac
-  for b in $bins; do install -m 0755 "$work/x/$b" "$dest/$(basename "$b")"; done
+  for b in "${keep[@]}"; do install -m 0755 "$work/x/$b" "$dest/$(basename "$b")"; done
   echo "$sum" >"$stamp"
   rm -rf "$work"
   trap - EXIT

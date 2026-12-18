@@ -23,8 +23,6 @@ const (
 	tailLines = 50
 )
 
-// passwordPrompt matches what unrar and 7zz print when an archive needs a
-// password they were not given.
 var passwordPrompt = regexp.MustCompile(`(?i)(incorrect|wrong|enter) password`)
 
 // Runner runs the tools found on PATH. It is safe for concurrent use.
@@ -48,11 +46,7 @@ func New(log *slog.Logger, opts ...Option) *Runner {
 	return r
 }
 
-// run starts tool in its own process group with HOME=/tmp and no stdin.
-// Cancelling ctx kills the whole group. A non-zero exit is not an error here;
-// the caller maps run.ExitCode. err is set only when the tool did not run to
-// completion: it could not start, or ctx was cancelled. When stdout is not
-// nil it also gets all of the tool's stdout.
+// A non-zero exit is not an error from run; callers map run.ExitCode.
 func (r *Runner) run(ctx context.Context, dir string, stdout io.Writer, tool string, args ...string) (job.ToolRun, error) {
 	run := job.ToolRun{Tool: tool, Args: args, ExitCode: -1}
 	out := &tail{}
@@ -86,8 +80,6 @@ func (r *Runner) run(ctx context.Context, dir string, stdout io.Writer, tool str
 	return run, nil
 }
 
-// fail builds the ReasonError for a failed run: encrypted when the output asks
-// for a password, else reason. Exit codes outside known are logged.
 func (r *Runner) fail(ctx context.Context, run job.ToolRun, known map[int]string, reason job.Reason) *job.ReasonError {
 	if passwordPrompt.MatchString(run.OutputTail) {
 		return &job.ReasonError{Reason: job.ReasonEncrypted, Err: fmt.Errorf("%s: exit %d: archive needs a password", run.Tool, run.ExitCode)}
@@ -100,7 +92,6 @@ func (r *Runner) fail(ctx context.Context, run job.ToolRun, known map[int]string
 	return &job.ReasonError{Reason: reason, Err: fmt.Errorf("%s: exit %d: %s", run.Tool, run.ExitCode, what)}
 }
 
-// tail keeps the last tailBytes of everything written to it.
 type tail struct {
 	mu  sync.Mutex
 	buf []byte
@@ -116,7 +107,6 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// String returns at most the last tailLines lines.
 func (t *tail) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()

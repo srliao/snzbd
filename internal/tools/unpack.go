@@ -10,15 +10,10 @@ import (
 	"github.com/srliao/snzbd/internal/core/job"
 )
 
-// archiver is the part of a tool's command line that Unpack needs. Neither
-// tool is ever given a password, so an encrypted archive fails with a
-// password message instead of waiting on a prompt.
 type archiver struct {
 	name    string
 	list    func(archive string) []string
 	extract func(archive, dest string) []string
-	// entries parses the full list output. encrypted reports an entry that
-	// needs a password.
 	entries func(out string) (names []string, encrypted bool)
 	exits   map[int]string
 }

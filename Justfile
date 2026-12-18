@@ -1,7 +1,6 @@
 # cgo flags the rapidyenc fork passes for its SIMD kernels; Go rejects them unless allowed.
 export CGO_CXXFLAGS_ALLOW := '-m(bmi2?|lzcnt|popcnt|pclmul|vpclmulqdq|avx.*|sse.*)'
 
-# Pinned par2, unrar, rar and 7zz from scripts/fetch-tools.sh; the realtools tests need them.
 export PATH := justfile_directory() + "/.tools:" + env_var('PATH')
 
 default: check

@@ -7,7 +7,7 @@ import (
 
 var unrar = archiver{
 	name: "unrar",
-	// -v lists every volume of a set, -p- never asks for a password.
+	// -v lists every volume of a set.
 	list: func(archive string) []string { return []string{"lb", "-v", "-p-", archive} },
 	extract: func(archive, dest string) []string {
 		return []string{"x", "-idcdp", "-y", "-p-", "-o+", archive, filepath.Clean(dest) + string(filepath.Separator)}

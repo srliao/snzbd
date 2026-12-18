@@ -148,26 +148,26 @@ func TestUnpack(t *testing.T) {
 	need(t, "rar", "unrar", "7zz")
 	tests := []struct {
 		name       string
-		make       []string // archiver argv; files a.bin and b.txt exist
+		cmd        []string
 		archive    string
 		reject     string
 		wantReason job.Reason
 	}{
-		{name: "rar volumes", make: []string{"rar", "a", "-inul", "-v100k", "set.rar", "a.bin", "b.txt"}, archive: "set.part1.rar"},
-		{name: "7z", make: []string{"7zz", "a", "-bd", "set.7z", "a.bin", "b.txt"}, archive: "set.7z"},
-		{name: "rar encrypted data", make: []string{"rar", "a", "-inul", "-psecret", "set.rar", "a.bin", "b.txt"}, archive: "set.rar", wantReason: job.ReasonEncrypted},
-		{name: "rar encrypted headers", make: []string{"rar", "a", "-inul", "-hpsecret", "set.rar", "a.bin", "b.txt"}, archive: "set.rar", wantReason: job.ReasonEncrypted},
-		{name: "7z encrypted data", make: []string{"7zz", "a", "-bd", "-psecret", "set.7z", "a.bin", "b.txt"}, archive: "set.7z", wantReason: job.ReasonEncrypted},
-		{name: "7z encrypted headers", make: []string{"7zz", "a", "-bd", "-psecret", "-mhe=on", "set.7z", "a.bin", "b.txt"}, archive: "set.7z", wantReason: job.ReasonEncrypted},
-		{name: "rar unsafe entry", make: []string{"rar", "a", "-inul", "set.rar", "a.bin", "b.txt"}, archive: "set.rar", reject: "b.txt", wantReason: job.ReasonUnsafeEntry},
-		{name: "7z unsafe entry", make: []string{"7zz", "a", "-bd", "set.7z", "a.bin", "b.txt"}, archive: "set.7z", reject: "b.txt", wantReason: job.ReasonUnsafeEntry},
+		{name: "rar volumes", cmd: []string{"rar", "a", "-inul", "-v100k", "set.rar", "a.bin", "b.txt"}, archive: "set.part1.rar"},
+		{name: "7z", cmd: []string{"7zz", "a", "-bd", "set.7z", "a.bin", "b.txt"}, archive: "set.7z"},
+		{name: "rar encrypted data", cmd: []string{"rar", "a", "-inul", "-psecret", "set.rar", "a.bin", "b.txt"}, archive: "set.rar", wantReason: job.ReasonEncrypted},
+		{name: "rar encrypted headers", cmd: []string{"rar", "a", "-inul", "-hpsecret", "set.rar", "a.bin", "b.txt"}, archive: "set.rar", wantReason: job.ReasonEncrypted},
+		{name: "7z encrypted data", cmd: []string{"7zz", "a", "-bd", "-psecret", "set.7z", "a.bin", "b.txt"}, archive: "set.7z", wantReason: job.ReasonEncrypted},
+		{name: "7z encrypted headers", cmd: []string{"7zz", "a", "-bd", "-psecret", "-mhe=on", "set.7z", "a.bin", "b.txt"}, archive: "set.7z", wantReason: job.ReasonEncrypted},
+		{name: "rar unsafe entry", cmd: []string{"rar", "a", "-inul", "set.rar", "a.bin", "b.txt"}, archive: "set.rar", reject: "b.txt", wantReason: job.ReasonUnsafeEntry},
+		{name: "7z unsafe entry", cmd: []string{"7zz", "a", "-bd", "set.7z", "a.bin", "b.txt"}, archive: "set.7z", reject: "b.txt", wantReason: job.ReasonUnsafeEntry},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			src, dest := t.TempDir(), t.TempDir()
 			a := randFile(t, filepath.Join(src, "a.bin"), 300_000)
 			randFile(t, filepath.Join(src, "b.txt"), 10)
-			sh(t, src, tt.make[0], tt.make[1:]...)
+			sh(t, src, tt.cmd[0], tt.cmd[1:]...)
 
 			var seen []string
 			run, err := newRunner().Unpack(t.Context(), filepath.Join(src, tt.archive), dest, func(e string) error {
@@ -233,9 +233,7 @@ func TestOutputTail(t *testing.T) {
 	}
 }
 
-// bigRARSet writes a 3-volume RAR set of a 2 GiB sparse file; it compresses
-// to ~90 KB but takes seconds to extract.
-func bigRARSet(t *testing.T, dir string) string {
+func slowRARSet(t *testing.T, dir string) string {
 	t.Helper()
 	f, err := os.Create(filepath.Join(dir, "z.bin"))
 	if err != nil {
@@ -255,7 +253,7 @@ func bigRARSet(t *testing.T, dir string) string {
 func TestUnpackCancelKillsGroup(t *testing.T) {
 	need(t, "rar", "unrar", "pgrep")
 	src := t.TempDir()
-	first := bigRARSet(t, src)
+	first := slowRARSet(t, src)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
