@@ -1,0 +1,24 @@
+# cgo flags the rapidyenc fork passes for its SIMD kernels; Go rejects them unless allowed.
+export CGO_CXXFLAGS_ALLOW := '-m(bmi2?|lzcnt|popcnt|pclmul|vpclmulqdq|avx.*|sse.*)'
+
+default: check
+
+check: fmt vet lint arch test
+
+fmt:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out=$(gofmt -l .)
+    if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
+
+vet:
+    go vet ./...
+
+lint:
+    golangci-lint run
+
+arch:
+    go tool go-arch-lint check --output-color=false
+
+test:
+    go test -race ./...
