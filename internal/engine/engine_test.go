@@ -572,24 +572,24 @@ func TestEncryptedFails(t *testing.T) {
 // recovery blocks: beyond repair.
 func (h *harness) postUnrepairable() []byte {
 	h.t.Helper()
-	nzb := h.postSet2()
+	nzb := h.postDir("set2")
 	for seg := range 8 {
 		h.pool.Missing("show.s01e02.mkv", seg)
 	}
 	return nzb
 }
 
-// postSet2 posts par2 testdata set2 and extra in 4 KiB articles.
-func (h *harness) postSet2(extra ...enginetest.File) []byte {
+// postDir posts par2 testdata dir and extra in 4 KiB articles.
+func (h *harness) postDir(dir string, extra ...enginetest.File) []byte {
 	h.t.Helper()
-	const set2 = "../core/par2/testdata/set2"
-	entries, err := os.ReadDir(set2)
+	dir = filepath.Join("../core/par2/testdata", dir)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		h.t.Fatal(err)
 	}
 	files := extra
 	for _, e := range entries {
-		b, err := os.ReadFile(filepath.Join(set2, e.Name()))
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
 			h.t.Fatal(err)
 		}
@@ -628,7 +628,7 @@ func TestDownloadFailsLossNoPar2Covers(t *testing.T) {
 			return nzb
 		}},
 		{"one missing outside the par2 set", func(h *harness) []byte {
-			nzb := h.postSet2(enginetest.File{Name: "show.s01e02.srt", Data: data(9000, 18)})
+			nzb := h.postDir("set2", enginetest.File{Name: "show.s01e02.srt", Data: data(9000, 18)})
 			h.pool.Missing("show.s01e02.srt", 1)
 			return nzb
 		}},
@@ -645,6 +645,49 @@ func TestDownloadFailsLossNoPar2Covers(t *testing.T) {
 			if f := h.files(); len(f) != 0 {
 				t.Fatalf("files left after failure: %q", f)
 			}
+		})
+	}
+}
+
+func TestDownloadCompletesLossParCouldRepairOrSidecar(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		post func(h *harness) []byte
+	}{
+		{"obfuscated volume loses its first article", func(h *harness) []byte {
+			nzb := h.postDir("obfuscated")
+			h.pool.Missing("77007aeb4fcf8b74", 0)
+			return nzb
+		}},
+		{"obfuscated volume first article and data lost", func(h *harness) []byte {
+			nzb := h.postDir("obfuscated")
+			h.pool.Missing("77007aeb4fcf8b74", 0)
+			h.pool.Missing("7d793037a0760186", 4)
+			return nzb
+		}},
+		{"obfuscated index loses its first article", func(h *harness) []byte {
+			nzb := h.postDir("obfuscated")
+			h.pool.Missing("5d41402abc4b2a76", 0)
+			return nzb
+		}},
+		{"obfuscated index first article and data lost", func(h *harness) []byte {
+			nzb := h.postDir("obfuscated")
+			h.pool.Missing("5d41402abc4b2a76", 0)
+			h.pool.Missing("7d793037a0760186", 4)
+			return nzb
+		}},
+		{"sidecar outside the par2 set", func(h *harness) []byte {
+			nzb := h.postDir("set2", enginetest.File{Name: "cover.jpg", Data: data(9000, 19)})
+			h.pool.Missing("cover.jpg", 1)
+			return nzb
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			nzb := tc.post(h)
+			h.start()
+			id := h.add(nzb, "J", "tv")
+			h.waitState(id, job.Completed)
 		})
 	}
 }

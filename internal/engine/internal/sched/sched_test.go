@@ -251,8 +251,11 @@ func TestLossNoPar2SetCoversFails(t *testing.T) {
 			}
 			return n
 		}},
-		{"unknown sets, all missing", func(f *fakeFetcher) nzb.NZB {
-			n := f.synth("j", 3, 4)
+		{"no par2, payload and sidecar all missing", func(f *fakeFetcher) nzb.NZB {
+			n := nzb.NZB{Files: []nzb.File{
+				f.add("a.mkv", bytes.Repeat([]byte("mkv|"), 600), 1000),
+				f.add("a.nfo", bytes.Repeat([]byte("nfo|"), 100), 1000),
+			}}
 			for _, file := range n.Files {
 				for _, seg := range file.Segments {
 					f.missing[seg.MessageID] = true
@@ -280,6 +283,62 @@ func TestLossNoPar2SetCoversFails(t *testing.T) {
 			o := s.Download(t.Context(), work("j", n, fs))
 			if o.Reason != job.ReasonMissingArticles || o.Interrupted != nil {
 				t.Fatalf("outcome %+v, want reason %q", o, job.ReasonMissingArticles)
+			}
+			if open := fs.stillOpen(); len(open) > 0 {
+				t.Errorf("files left open: %v", open)
+			}
+		})
+	}
+}
+
+func TestLossParCouldRepairOrSidecarDoesNotFail(t *testing.T) {
+	const (
+		index  = "5d41402abc4b2a76"
+		volume = "77007aeb4fcf8b74"
+		data   = "7d793037a0760186"
+	)
+	obfuscated := func(lose map[string][]int) func(f *fakeFetcher) nzb.NZB {
+		return func(f *fakeFetcher) nzb.NZB {
+			n, _ := f.dir(t, "obfuscated", 4096)
+			for name, segs := range lose {
+				for _, k := range segs {
+					f.missing[msgID(name, k)] = true
+				}
+			}
+			return n
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		post func(f *fakeFetcher) nzb.NZB
+	}{
+		{"obfuscated volume loses its first article", obfuscated(map[string][]int{volume: {0}})},
+		{"obfuscated volume first article and data lost", obfuscated(map[string][]int{volume: {0}, data: {4}})},
+		{"obfuscated index loses its first article", obfuscated(map[string][]int{index: {0}})},
+		{"obfuscated index first article and data lost", obfuscated(map[string][]int{index: {0}, data: {4}})},
+		{"second file with a par2-listed name", func(f *fakeFetcher) nzb.NZB {
+			n, _ := f.dir(t, "set1", 4096)
+			dup := f.add("dup", bytes.Repeat([]byte("dup|"), 750), 1000)
+			dup.Name = n.Files[mkv].Name
+			n.Files = append(n.Files, dup)
+			f.missing[msgID("dup", 1)] = true
+			return n
+		}},
+		{"sidecar outside the par2 set", func(f *fakeFetcher) nzb.NZB {
+			n, _ := f.dir(t, "set1", 4096)
+			n.Files = append(n.Files, f.add("cover.jpg", bytes.Repeat([]byte("jpg|"), 750), 1000))
+			f.missing[msgID("cover.jpg", 1)] = true
+			return n
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFetcher(2)
+			n := tc.post(f)
+			s, _ := newSched(t, f)
+			fs := newFiles()
+			o := s.Download(t.Context(), work("j", n, fs))
+			if o.Reason != "" || o.Interrupted != nil || !o.Progress.Damaged {
+				t.Fatalf("outcome %+v, want damaged and not failed", o)
 			}
 			if open := fs.stillOpen(); len(open) > 0 {
 				t.Errorf("files left open: %v", open)
