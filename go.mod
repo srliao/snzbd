@@ -7,6 +7,7 @@ tool github.com/fe3dback/go-arch-lint
 require (
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
+	github.com/srliao/rapidyenc v1.1.2-0.20261218025755-b6e7992c13e4
 	go.uber.org/goleak v1.3.0
 	golang.org/x/sys v0.49.0
 	modernc.org/sqlite v1.64.0

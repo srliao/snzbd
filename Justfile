@@ -1,5 +1,5 @@
 # cgo flags the rapidyenc fork passes for its SIMD kernels; Go rejects them unless allowed.
-export CGO_CXXFLAGS_ALLOW := '-m(bmi2?|lzcnt|popcnt|pclmul|vpclmulqdq|avx.*|sse.*)'
+export CGO_CXXFLAGS_ALLOW := '-m(popcnt|bmi2?|lzcnt|pclmul|vpclmulqdq)|-fwrapv'
 
 export PATH := justfile_directory() + "/.tools:" + env_var('PATH')
 
