@@ -30,7 +30,6 @@ func ParseReason(s string) (Reason, error) {
 	return "", fmt.Errorf("%w: %q", ErrUnknownReason, s)
 }
 
-// ReasonError is an error that fails a job with a known reason.
 type ReasonError struct {
 	Reason Reason
 	Err    error

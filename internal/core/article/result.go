@@ -12,7 +12,6 @@ func (p Part) Offset() int64 { return p.Begin - 1 }
 
 func (p Part) Len() int64 { return p.End - p.Begin + 1 }
 
-// Kind is how one provider answered one article.
 type Kind string
 
 const (
@@ -28,9 +27,7 @@ type Attempt struct {
 	Kind     Kind
 }
 
-// Result reports one fetched article.
-//
-// Decode is interleaved with socket reads, so Total is not the sum of the
+// Result.Decode is interleaved with socket reads, so Total is not the sum of the
 // other durations; callers must not add them up.
 type Result struct {
 	Name     string

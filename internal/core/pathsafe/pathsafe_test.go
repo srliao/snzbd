@@ -40,7 +40,7 @@ func TestClean(t *testing.T) {
 }
 
 func TestCleanUnicodeCut(t *testing.T) {
-	in := strings.Repeat("世", 100) + ".rar" // 300 + 4 bytes
+	in := strings.Repeat("世", 100) + ".rar"
 	got := Clean(in)
 	if len(got) > MaxName || !utf8.ValidString(got) || !strings.HasSuffix(got, ".rar") {
 		t.Fatalf("Clean cut %q to %d bytes, valid utf8 %v", in, len(got), utf8.ValidString(got))

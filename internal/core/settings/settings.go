@@ -1,5 +1,3 @@
-// Package settings holds which settings exist, their defaults and valid
-// values, and how secrets redact.
 package settings
 
 const (

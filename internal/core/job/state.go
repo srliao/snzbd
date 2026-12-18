@@ -26,8 +26,6 @@ var ErrIllegalMove = errors.New("job: illegal state move")
 
 var ErrUnknownState = errors.New("job: unknown state")
 
-// postProcessing is the "pp" composite state of design section 7. Its outgoing
-// moves apply to each substate.
 var postProcessing = []State{Verifying, Repairing, Extracting}
 
 var moves = func() map[State]map[State]bool {
@@ -64,7 +62,6 @@ func ParseState(s string) (State, error) {
 	return "", fmt.Errorf("%w: %q", ErrUnknownState, s)
 }
 
-// ValidateMove reports whether a job may move from one state to another.
 func ValidateMove(from, to State) error {
 	if !moves[from][to] {
 		return fmt.Errorf("%w: %s -> %s", ErrIllegalMove, from, to)

@@ -1,5 +1,3 @@
-// Package job holds the job record, its states, the legal moves between them
-// and the final reason codes.
 package job
 
 import "time"
@@ -14,7 +12,6 @@ const (
 	SourceUI  Source = "ui"
 )
 
-// Job is one row of the jobs table.
 type Job struct {
 	ID           ID
 	Key          string

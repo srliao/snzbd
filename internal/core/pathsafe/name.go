@@ -1,4 +1,3 @@
-// Package pathsafe decides what a legal, safe file name and path is.
 package pathsafe
 
 import (
