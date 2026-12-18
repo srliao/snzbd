@@ -128,8 +128,12 @@ func (e *Engine) facts(ctx context.Context) (janitor.Facts, []job.Job, error) {
 // actions report. An action whose job left its expected state is skipped.
 func (e *Engine) apply(ctx context.Context, actions []janitor.Action) (unknown []string) {
 	for _, a := range actions {
-		if a.Kind == janitor.ReportUnknownComplete {
+		switch a.Kind {
+		case janitor.ReportUnknownComplete:
 			unknown = append(unknown, a.Entry)
+			continue
+		case janitor.FlagStale:
+			// JobView derives Stale from the clock, so there is nothing to store.
 			continue
 		}
 		log := e.log.With("action", a.Kind.String())
@@ -210,8 +214,6 @@ func (e *Engine) act(ctx context.Context, a janitor.Action) error {
 		return e.drop(ctx, id, from, func(j job.Job) error { return e.layout.RemoveEmpty(j.OutputPath) })
 	case janitor.ExpireReport:
 		return e.drop(ctx, id, from, nil)
-	case janitor.FlagStale:
-		return nil
 	case janitor.DeleteStale:
 		return e.deleteFrom(ctx, id, from, true)
 	case janitor.RemoveUnknownIncomplete, janitor.RemoveUnknownStaging:
