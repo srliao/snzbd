@@ -233,6 +233,32 @@ func TestTooLargeStaysInSync(t *testing.T) {
 	bufs.idle(t)
 }
 
+func TestGrowOversize(t *testing.T) {
+	cs := nntptest.All()
+	s := server(t, cs)
+	bufs := newBufs(1, 8<<10)
+	c := dialWrapped(t, s, bufs, 2, readMax(100))
+	c.grow = 1 << 20
+	for _, k := range cs[:3] { // 20 KB, 20 KB, 5 KB: two outgrow 8 KiB
+		b, err := c.Body(context.Background(), k.MsgID)
+		if err != nil || !bytes.Equal(b.Data, k.Data) {
+			t.Fatalf("%s: %v", k.Name, err)
+		}
+		if b.Oversize != (len(k.Data) > 8<<10) {
+			t.Fatalf("%s: oversize %v for %d bytes", k.Name, b.Oversize, len(k.Data))
+		}
+		b.Release()
+	}
+	bufs.idle(t)
+	c.grow = 16 << 10
+	b, err := c.Body(context.Background(), cs[0].MsgID)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("over the grow limit: got %v", err)
+	}
+	b.Release()
+	bufs.idle(t)
+}
+
 func TestExactFit(t *testing.T) {
 	k := nntptest.BadCRC(3, 5000)
 	s := server(t, []nntptest.Case{k})

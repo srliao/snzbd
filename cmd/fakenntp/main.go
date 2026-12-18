@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math/rand"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -32,6 +33,8 @@ func run() error {
 	user := flag.String("user", "", "require AUTHINFO with this user")
 	pass := flag.String("pass", "", "password for -user")
 	maxConns := flag.Int("max-conns", 0, "answer 502 above this many connections (0: no limit)")
+	missing := flag.Float64("missing", 0, "answer 430 for this fraction of articles, chosen by -seed")
+	seed := flag.Int64("seed", 1, "seed for -missing")
 	flag.Parse()
 	if *dir == "" {
 		return fmt.Errorf("-dir is required")
@@ -50,7 +53,7 @@ func run() error {
 			return err
 		}
 	}
-	n, err := serveDir(s, *dir, *part)
+	n, err := serveDir(s, *dir, *part, *missing, rand.New(rand.NewSource(*seed)))
 	if err != nil {
 		return err
 	}
@@ -61,7 +64,7 @@ func run() error {
 	return nil
 }
 
-func serveDir(s *nntptest.Server, dir string, partSize int) (int, error) {
+func serveDir(s *nntptest.Server, dir string, partSize int, missing float64, rng *rand.Rand) (int, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return 0, err
@@ -76,6 +79,11 @@ func serveDir(s *nntptest.Server, dir string, partSize int) (int, error) {
 			return n, err
 		}
 		segs := s.AddFile(e.Name(), data, partSize)
+		for _, sg := range segs {
+			if rng.Float64() < missing {
+				s.Remove(sg.MsgID)
+			}
+		}
 		if err := writeNZB(filepath.Join(dir, e.Name()+".nzb"), e.Name(), segs); err != nil {
 			return n, err
 		}

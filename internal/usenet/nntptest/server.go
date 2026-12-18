@@ -157,6 +157,13 @@ func (s *Server) AddFile(name string, data []byte, partSize int) []Segment {
 	return segs
 }
 
+// Remove stops serving msgID, so BODY and STAT answer 430.
+func (s *Server) Remove(msgID string) {
+	s.mu.Lock()
+	delete(s.articles, strings.Trim(msgID, "<>"))
+	s.mu.Unlock()
+}
+
 func (s *Server) SetFault(msgID string, f Fault) {
 	s.mu.Lock()
 	s.faults[strings.Trim(msgID, "<>")] = f

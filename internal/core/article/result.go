@@ -20,6 +20,9 @@ const (
 	KindTimeout Kind = "timeout"
 	KindAuth    Kind = "auth"
 	KindConn    Kind = "conn"
+	// KindCorrupt: the provider served something that is not a usable
+	// article, such as a broken yEnc body or a part range out of bounds.
+	KindCorrupt Kind = "corrupt"
 )
 
 type Attempt struct {
