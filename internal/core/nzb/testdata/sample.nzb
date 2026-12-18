@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="iso-8859-1" ?>
+<!DOCTYPE nzb PUBLIC "-//newzBin//DTD NZB 1.1//EN" "http://www.newzbin.com/DTD/nzb/nzb-1.1.dtd">
+<nzb xmlns="http://www.newzbin.com/DTD/2003/nzb">
+ <head>
+   <meta type="title">Show S01E01 Café</meta>
+   <meta type="password">secret</meta>
+ </head>
+ <file poster="poster &lt;poster@example.com&gt;" date="1702900000" subject="[1/3] - &quot;show.s01e01.mkv&quot; yEnc (1/2)">
+  <groups>
+   <group>alt.binaries.test</group>
+   <group>alt.binaries.misc</group>
+  </groups>
+  <segments>
+   <segment bytes="739811" number="2">part2of2.Ab3@example.com</segment>
+   <segment bytes="768512" number="1">part1of2.Ab3@example.com</segment>
+  </segments>
+ </file>
+ <file poster="poster &lt;poster@example.com&gt;" date="1702900001" subject="[2/3] - &quot;show.s01e01.par2&quot; yEnc (1/1)">
+  <groups>
+   <group>alt.binaries.test</group>
+  </groups>
+  <segments>
+   <segment bytes="1234" number="1">&lt;part1of1.Cd4@example.com&gt;</segment>
+  </segments>
+ </file>
+ <file poster="poster &lt;poster@example.com&gt;" date="1702900002" subject="[3/3] - &quot;show.s01e01.nfo&quot; yEnc (1/1)">
+  <groups>
+   <group>alt.binaries.test</group>
+  </groups>
+  <segments>
+  </segments>
+ </file>
+</nzb>
