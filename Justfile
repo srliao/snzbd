@@ -14,7 +14,7 @@ fmt:
     if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
 
 vet:
-    go vet -tags realtools ./...
+    go vet -tags realtools,e2e ./...
 
 lint:
     golangci-lint run
@@ -51,3 +51,11 @@ web-install:
 
 web-build: web-install
     cd web && pnpm run build
+
+# The built binary against cmd/fakenntp and the real tools (build tag e2e).
+e2e: tools
+    go test -tags e2e -count=1 -timeout 30m -v ./e2e/
+
+# The 5 GiB download perf box: fails below 310 MB/s or above 300 MiB RSS.
+e2e-perf: tools
+    go test -tags e2e -count=1 -timeout 30m -v -run TestPerf ./e2e/ -perf

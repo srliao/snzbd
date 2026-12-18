@@ -9,8 +9,10 @@ allow:
 # Go tooling skips testdata; drivers there are run by hand with go run.
 # nntp and usenet tests run against the nntptest fake, engine and httpapi tests against the enginetest fakes (design section 9, Testing);
 # both fakes are test support, not production edges.
+# e2e/ builds only under its tag and drives the binary over HTTP; it imports no project package.
 excludeFiles:
   - "^.*/testdata/.*$"
+  - "^.*/e2e/.*$"
   - "^.*/web/node_modules/.*$"
   - "internal/usenet/internal/nntp/[^/]*_test\.go$"
   - "internal/usenet/[^/]*_test\.go$"
