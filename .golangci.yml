@@ -9,4 +9,4 @@ linters:
     - unconvert
     - usestdlibvars
 run:
-  build-tags: [realtools]
+  build-tags: [realtools, e2e]
