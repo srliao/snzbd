@@ -44,7 +44,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	reg := prometheus.NewRegistry()
 	m, ready := metrics.New(reg), new(atomic.Bool)
-	pool := usenet.New(set.Providers, m, log, poolOptions()...)
+	pool := usenet.New(m, log, poolOptions()...)
 	eng, err := engine.New(st, pool, tools.New(log), cfg.Folders, m, log, engine.WithReady(ready))
 	if err != nil {
 		return err

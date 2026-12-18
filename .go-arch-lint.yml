@@ -58,7 +58,7 @@ deps:
   sched:      { mayDependOn: [job, nzb, par2, article, metrics] }
   postproc:   { mayDependOn: [job, par2, pathsafe, metrics] }
   engine:     { mayDependOn: [sched, jobdir, postproc, janitor, job, nzb, settings, article, metrics, store] }
-  enginetest: { mayDependOn: [engine, article, job] }
+  enginetest: { mayDependOn: [engine, article, job, settings] }
   sabnzbd:    { mayDependOn: [engine, job, settings, metrics] }
   httpapi:    { mayDependOn: [engine, job, settings, sabnzbd, metrics] }
   fakenntp:   { mayDependOn: [nntptest] }

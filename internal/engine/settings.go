@@ -20,9 +20,12 @@ func (e *Engine) Settings() settings.Settings {
 }
 
 // UpdateSettings validates s, checks that every category folder shares
-// complete/'s filesystem, then saves it. Category and cleanup changes apply
-// at once; provider changes apply at the next restart.
+// complete/'s filesystem, then saves it. Every change applies at once.
+// Changed providers replace the pool's whole provider set and lift the
+// no_provider pause if the new set has capacity.
 func (e *Engine) UpdateSettings(ctx context.Context, s settings.Settings) error {
+	e.setMu.Lock()
+	defer e.setMu.Unlock()
 	if err := settings.Validate(s); err != nil {
 		return err
 	}
@@ -37,8 +40,16 @@ func (e *Engine) UpdateSettings(ctx context.Context, s settings.Settings) error 
 		return err
 	}
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	changed := !slices.Equal(e.set.Providers, s.Providers)
 	e.set = cloneSettings(s)
+	e.mu.Unlock()
+	if changed {
+		e.pool.SetProviders(slices.Clone(s.Providers))
+		e.sched.ProvidersChanged()
+		if e.pool.Capacity() > 0 {
+			e.setPause(PauseNoProvider, false)
+		}
+	}
 	return nil
 }
 
