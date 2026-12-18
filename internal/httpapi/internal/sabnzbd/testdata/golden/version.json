@@ -1,0 +1,9 @@
+{
+  "body": {
+    "version": "5.2.0"
+  },
+  "content_type": "application/json; charset=utf-8",
+  "method": "GET",
+  "query": "mode=version&apikey=apikey&output=json",
+  "status": 200
+}

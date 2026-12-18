@@ -1,0 +1,97 @@
+{
+  "body": {
+    "status": {
+      "active_lang": "en",
+      "cache_art": "0",
+      "cache_buster": "5.2.0-21cabbcd7a24be02c89de3cd18ebe1d4a59cd320",
+      "cache_size": "0 B",
+      "color_scheme": "Auto",
+      "completedir": "/data/complete",
+      "completedirspeed": 0,
+      "configfn": "/config/sabnzbd.ini",
+      "confighelpuri": "https://sabnzbd.org/wiki/configuration/5.2/",
+      "delayed_assembler": 0,
+      "diskspace1": "5.08",
+      "diskspace1_norm": "5.1 G",
+      "diskspace2": "5.08",
+      "diskspace2_norm": "5.1 G",
+      "diskspacetotal1": "46.08",
+      "diskspacetotal2": "46.08",
+      "downloaddir": "/data/incomplete",
+      "downloaddirspeed": 0,
+      "finishaction": null,
+      "folders": [],
+      "have_quota": false,
+      "have_warnings": "3",
+      "internetbandwidth": 0,
+      "left_quota": "0 B",
+      "loadavg": "",
+      "logfile": "/config/logs/sabnzbd.log",
+      "loglevel": "1",
+      "macos": true,
+      "my_home": "/config",
+      "my_lcldata": "/config",
+      "new_rel_url": null,
+      "new_release": null,
+      "pause_int": "0",
+      "paused": true,
+      "paused_all": false,
+      "pid": 95532,
+      "power_options": true,
+      "pp_pause_event": false,
+      "pystone": 0,
+      "quota": "0 B",
+      "rtl": false,
+      "servers": [
+        {
+          "serveractive": true,
+          "serveractiveconn": 0,
+          "serverbps": "0",
+          "servercanonname": null,
+          "serverconnections": [],
+          "servererror": "",
+          "serveripaddress": null,
+          "servername": "fake",
+          "serveroptional": 0,
+          "serverpriority": 0,
+          "serverssl": 1,
+          "serversslinfo": "",
+          "servertotalconn": 4,
+          "serverwarning": ""
+        }
+      ],
+      "speedlimit": "0",
+      "speedlimit_abs": "0",
+      "uptime": "0m",
+      "url_base": "",
+      "version": "5.2.0",
+      "warnings": [
+        {
+          "origin": "misc.py126",
+          "text": "Unable to link to OpenSSL, optimized SSL connection functions will not be used.\nTo prevent all helpful warnings, disable Special setting 'helpful_warnings'.",
+          "time": 1797567402,
+          "type": "WARNING"
+        },
+        {
+          "origin": "interface.py320",
+          "text": "API Key missing, please enter the api key from Config->General into your 3rd party program: 127.0.0.1:57903 [curl/8.7.1]",
+          "time": 1797567402,
+          "type": "WARNING"
+        },
+        {
+          "origin": "interface.py320",
+          "text": "API Key incorrect, Use the api key from Config->General in your 3rd party program: 127.0.0.1:57904 [curl/8.7.1]",
+          "time": 1797567402,
+          "type": "WARNING"
+        }
+      ],
+      "webdir": "/app/interfaces/Glitter/templates",
+      "weblogfile": null,
+      "windows": false
+    }
+  },
+  "content_type": "application/json; charset=utf-8",
+  "method": "GET",
+  "query": "mode=fullstatus&skip_dashboard=1&apikey=apikey&output=json",
+  "status": 200
+}

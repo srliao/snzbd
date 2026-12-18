@@ -1,0 +1,10 @@
+{
+  "body": {
+    "nzo_ids": [],
+    "status": false
+  },
+  "content_type": "application/json; charset=utf-8",
+  "method": "POST",
+  "query": "mode=addfile&cat=tv&priority=-100&apikey=apikey&output=json",
+  "status": 200
+}

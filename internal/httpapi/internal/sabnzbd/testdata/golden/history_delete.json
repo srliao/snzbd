@@ -1,0 +1,9 @@
+{
+  "body": {
+    "status": true
+  },
+  "content_type": "application/json; charset=utf-8",
+  "method": "GET",
+  "query": "mode=history&name=delete&del_files=1&value=42f87741-137d-4101-a839-f670129b95f0&archive=1&apikey=apikey&output=json",
+  "status": 200
+}

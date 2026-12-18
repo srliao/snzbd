@@ -81,7 +81,7 @@ func newHarness(t *testing.T) *harness {
 		"assets/app.js": {Data: []byte("console.log(1)")},
 	}
 	metricsH := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "snzbd_up 1\n") })
-	h.srv = httptest.NewServer(New(h.eng, ui, metricsH, func() Diagnostics { return *h.diag.Load() }, &h.ready, WithLogger(log)))
+	h.srv = httptest.NewServer(New(h.eng, ui, metricsH, func() Diagnostics { return *h.diag.Load() }, &h.ready, WithLogger(log), WithSABnzbd(folders.Complete, metrics.New(prometheus.NewRegistry()))))
 	t.Cleanup(h.srv.Close)
 	h.validated = &http.Client{Transport: &validating{t: t, router: specRouter(t), next: http.DefaultTransport}}
 

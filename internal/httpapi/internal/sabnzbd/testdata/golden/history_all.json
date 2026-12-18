@@ -1,0 +1,179 @@
+{
+  "body": {
+    "history": {
+      "day_size": "0",
+      "last_history_update": 16,
+      "month_size": "0",
+      "noofslots": 3,
+      "ppslots": 0,
+      "slots": [
+        {
+          "action_line": "",
+          "archive": false,
+          "bytes": 1031890,
+          "category": "movies",
+          "completed": 1797567405,
+          "download_time": 0,
+          "downloaded": 1031890,
+          "duplicate_key": "movie",
+          "fail_message": "",
+          "loaded": false,
+          "md5sum": "79c0b29fbc3d44b5b0194b432c2475b7",
+          "name": "Movie.2024.Renamed",
+          "nzb_name": "Movie.2024.1080p.nzb",
+          "nzo_id": "42f87741-137d-4101-a839-f670129b95f0",
+          "password": null,
+          "path": "/data/incomplete/Movie.2024.Renamed",
+          "postproc_time": 0,
+          "pp": "D",
+          "report": "",
+          "retry": false,
+          "script": "None",
+          "script_line": "",
+          "size": "1008 KB",
+          "stage_log": [
+            {
+              "actions": [
+                "Movie.2024.1080p.nzb"
+              ],
+              "name": "Source"
+            },
+            {
+              "actions": [
+                ""
+              ],
+              "name": "Download"
+            },
+            {
+              "actions": [
+                "fake=1008 KB"
+              ],
+              "name": "Servers"
+            },
+            {
+              "actions": [
+                "Trying RAR renamer",
+                "[Movie.2024.Renamed] No par2 sets"
+              ],
+              "name": "Repair"
+            }
+          ],
+          "status": "Completed",
+          "storage": "/data/complete/Movie.2024.Renamed/Movie.2024.1080p.mkv",
+          "time_added": 1797567403,
+          "url": null,
+          "url_info": ""
+        },
+        {
+          "action_line": "",
+          "archive": false,
+          "bytes": 3095537,
+          "category": "tv",
+          "completed": 1797567405,
+          "download_time": 0,
+          "downloaded": 3095537,
+          "duplicate_key": "show/1/1",
+          "fail_message": "",
+          "loaded": false,
+          "md5sum": "f4fa643d5a5c103844179b495d282d3e",
+          "name": "Show.S01E01.1080p.WEB",
+          "nzb_name": "Show.S01E01.1080p.WEB.nzb",
+          "nzo_id": "9bb0af9a-5f67-49a4-b69e-29453f857efa",
+          "password": null,
+          "path": "/data/incomplete/Show.S01E01.1080p.WEB",
+          "postproc_time": 0,
+          "pp": "D",
+          "report": "",
+          "retry": false,
+          "script": "None",
+          "script_line": "",
+          "size": "3.0 MB",
+          "stage_log": [
+            {
+              "actions": [
+                "Show.S01E01.1080p.WEB.nzb"
+              ],
+              "name": "Source"
+            },
+            {
+              "actions": [
+                ""
+              ],
+              "name": "Download"
+            },
+            {
+              "actions": [
+                "fake=3.0 MB"
+              ],
+              "name": "Servers"
+            },
+            {
+              "actions": [
+                "Trying RAR renamer",
+                "[Show.S01E01.1080p.WEB] No par2 sets"
+              ],
+              "name": "Repair"
+            }
+          ],
+          "status": "Completed",
+          "storage": "/data/complete/Show.S01E01.1080p.WEB/Show.S01E01.1080p.WEB.mkv",
+          "time_added": 1797567403,
+          "url": null,
+          "url_info": ""
+        },
+        {
+          "action_line": "",
+          "archive": false,
+          "bytes": 0,
+          "category": "tv",
+          "completed": 1797567405,
+          "download_time": 0,
+          "downloaded": 0,
+          "duplicate_key": "show/1/2",
+          "fail_message": "Download failed - Not on your server(s) - https://sabnzbd.org/not-complete",
+          "loaded": false,
+          "md5sum": "87960f4a4f21751e87a640cead365483",
+          "name": "Show.S01E02.Missing",
+          "nzb_name": "Show.S01E02.Missing.nzb",
+          "nzo_id": "bd521453-aefa-45b5-8b64-5651bd2bf95b",
+          "password": null,
+          "path": "/data/incomplete/Show.S01E02.Missing",
+          "postproc_time": 0,
+          "pp": "D",
+          "report": "",
+          "retry": true,
+          "script": "None",
+          "script_line": "",
+          "size": "0 B",
+          "stage_log": [
+            {
+              "actions": [
+                "Show.S01E02.Missing.nzb"
+              ],
+              "name": "Source"
+            },
+            {
+              "actions": [
+                "2 articles were missing",
+                "Download failed - Not on your server(s) - https://sabnzbd.org/not-complete"
+              ],
+              "name": "Download"
+            }
+          ],
+          "status": "Failed",
+          "storage": "/data/incomplete/Show.S01E02.Missing",
+          "time_added": 1797567403,
+          "url": null,
+          "url_info": ""
+        }
+      ],
+      "total_size": "0",
+      "version": "5.2.0",
+      "week_size": "0"
+    }
+  },
+  "content_type": "application/json; charset=utf-8",
+  "method": "GET",
+  "query": "mode=history&start=0&limit=30&apikey=apikey&output=json",
+  "status": 200
+}
