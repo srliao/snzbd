@@ -12,8 +12,9 @@ import (
 
 const ns = "snzbd"
 
-// Article is what one served article cost. The durations are zero when the
-// step did not run.
+// Article is what one served article cost. Every duration is observed, zero
+// included: a zero BufferWait means no wait. Write is zero only when nothing
+// was written, and then it is skipped.
 type Article struct {
 	Provider   string
 	Bytes      int

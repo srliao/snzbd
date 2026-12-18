@@ -27,6 +27,7 @@ type Buffers interface {
 type options struct {
 	user, pass string
 	depth      int
+	grow       int
 	roots      *x509.CertPool
 }
 
@@ -39,6 +40,11 @@ func WithAuth(user, pass string) Option {
 
 // WithDepth sets how many commands may be in flight at once. The default is 1.
 func WithDepth(n int) Option { return func(o *options) { o.depth = max(n, 1) } }
+
+// WithGrow lets an article whose decoded data outgrows its pool buffer move
+// to a one-off buffer of its declared yEnc size, up to max bytes, instead of
+// failing with ErrTooLarge. Body.Oversize reports the move.
+func WithGrow(max int) Option { return func(o *options) { o.grow = max } }
 
 // WithRootCAs replaces the system roots, for tests against a self-signed
 // server. Verification itself stays on.
@@ -55,6 +61,7 @@ type Conn struct {
 	rdone chan struct{} // closed when the reader exits
 	ctx   context.Context
 	stop  context.CancelFunc
+	grow  int
 
 	wmu sync.Mutex
 	bw  *bufio.Writer
@@ -89,7 +96,7 @@ func Dial(ctx context.Context, addr string, bufs Buffers, opts ...Option) (*Conn
 func newConn(ctx context.Context, nc net.Conn, bufs Buffers, o options) (*Conn, error) {
 	cctx, stop := context.WithCancel(context.Background())
 	c := &Conn{
-		nc: nc, bufs: bufs, bw: bufio.NewWriter(nc), ctx: cctx, stop: stop,
+		nc: nc, bufs: bufs, bw: bufio.NewWriter(nc), ctx: cctx, stop: stop, grow: o.grow,
 		slots: make(chan struct{}, o.depth), queue: make(chan *request, o.depth),
 		dead: make(chan struct{}), rdone: make(chan struct{}),
 	}

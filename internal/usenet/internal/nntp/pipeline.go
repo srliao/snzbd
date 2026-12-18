@@ -21,6 +21,9 @@ type Body struct {
 	// in. Total runs from the same start until the terminator. Decode is the
 	// time inside Article.Feed; BufferWait is the time blocked in Buffers.Get.
 	FirstByte, Total, Decode, BufferWait time.Duration
+	// Oversize means Data outgrew the pool buffer and lives in a one-off
+	// allocation; see WithGrow.
+	Oversize bool
 
 	buf  []byte
 	bufs Buffers
@@ -206,6 +209,9 @@ func (c *Conn) readReply(req *request) (res result, broken error) {
 func (c *Conn) readBody(b *Body) error {
 	buf, dec := b.buf, 0
 	for {
+		if dec == len(buf) && dec > 0 && c.grow > 0 {
+			buf = c.outgrow(b, buf)
+		}
 		if c.r == c.w {
 			c.r, c.w = 0, 0
 			if dec < len(buf) {
@@ -246,6 +252,24 @@ func (c *Conn) readBody(b *Body) error {
 	}
 	b.Data = buf[:dec]
 	return nil
+}
+
+// outgrow moves a full pool buffer's data to a one-off buffer of the
+// article's declared size and returns the pool buffer, or keeps buf when the
+// declared size does not fit the grow limit.
+func (c *Conn) outgrow(b *Body, buf []byte) []byte {
+	n := b.Begin.Size
+	if b.HasPart {
+		n = b.Part.End - b.Part.Begin + 1
+	}
+	if n <= int64(len(buf)) || n > int64(c.grow) {
+		return buf
+	}
+	nb := make([]byte, n)
+	copy(nb, buf)
+	b.Release()
+	b.Oversize = true
+	return nb
 }
 
 func (c *Conn) feed(b *Body, dst, src []byte) (nd, ns int, done bool) {
