@@ -160,6 +160,7 @@ func (p *Pool) SetProviders(providers []settings.Provider) {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
+		g.stop()
 		return
 	}
 	old := p.cur

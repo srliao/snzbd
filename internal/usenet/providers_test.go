@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -117,18 +119,39 @@ func TestRemoveProviderMidDownload(t *testing.T) {
 // TestSetProvidersClosesDials retires a generation while its dials run;
 // every socket they open is closed.
 func TestSetProvidersClosesDials(t *testing.T) {
-	s := server(t)
-	segs := s.AddFile("f.bin", random(5, 20*partSize), partSize)
-	p := start(t, []*nntptest.Server{s}, []settings.Provider{prov(s, 8, 0)})
-	ctx, cancel := context.WithCancel(context.Background())
-	var wg sync.WaitGroup
-	for _, sg := range segs {
-		wg.Go(func() { _, _ = p.Fetch(ctx, art(sg.MsgID), &memFile{}) })
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
 	}
-	p.SetProviders(nil)
-	cancel()
-	wg.Wait()
-	eventually(t, "every socket closed", func() bool { return s.Conns() == 0 })
+	defer func() { _ = ln.Close() }()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			accepted <- c
+		}
+	}()
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	n, _ := strconv.Atoi(port)
+	p := start(t, nil, []settings.Provider{{Host: host, Port: n, Connections: 1}}, WithTimeout(time.Hour))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _, _ = p.Fetch(ctx, art("x"), &memFile{}); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	// The listener never greets, so the dial is stuck mid-handshake.
+	c := <-accepted
+	defer func() { _ = c.Close() }()
+	swapped := make(chan struct{})
+	go func() { p.SetProviders(nil); close(swapped) }()
+	select {
+	case <-swapped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("SetProviders waited on a dial it should have cut off")
+	}
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.Copy(io.Discard, c); err != nil {
+		t.Fatalf("the dialing socket: %v, want it closed", err)
+	}
 }
 
 // TestSwap502IsRetried: right after a swap the provider can still count
