@@ -171,7 +171,7 @@ export interface Report {
   missing_by_provider: ReportMissingByProvider;
   par2?: Par2Blocks;
   tool_runs: ToolRun[];
-  /** Names changed to make the published name unique and safe. */
+  /** Entries Publish had to fix for group or mode. */
   publish_fixes: number;
   reason?: JobReason;
   /** Seconds spent in each state. */

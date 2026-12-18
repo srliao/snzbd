@@ -384,7 +384,7 @@ components:
         tool_runs:
           type: array
           items: { $ref: "#/components/schemas/ToolRun" }
-        publish_fixes: { type: integer, description: "Names changed to make the published name unique and safe." }
+        publish_fixes: { type: integer, description: "Entries Publish had to fix for group or mode." }
         reason: { $ref: "#/components/schemas/JobReason" }
         stages:
           type: object

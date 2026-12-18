@@ -339,7 +339,7 @@ type Report struct {
 	// Precheck STAT results of the pre-check while the job was queued.
 	Precheck *Precheck `json:"precheck,omitempty"`
 
-	// PublishFixes Names changed to make the published name unique and safe.
+	// PublishFixes Entries Publish had to fix for group or mode.
 	PublishFixes int `json:"publish_fixes"`
 
 	// Reason Why a job failed.
