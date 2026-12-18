@@ -44,7 +44,7 @@ type Input struct {
 
 // File is one final file. Name is its path relative to Stage. When From is
 // set, the file is still the downloaded file From in Dir, and the caller
-// moves it into Stage as Name.
+// adopts it into Stage as Name.
 type File struct {
 	Name string
 	From string

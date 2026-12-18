@@ -44,10 +44,12 @@ func (l *Layout) Publish(id job.ID, folder, name string, record func(path string
 	return dst, fixed, nil
 }
 
-// Adopt moves incomplete/<id>/src to staging/<id>/dst, for a downloaded file
-// that is final as it is. It copies when the two folders are on different
-// filesystems. When src is gone and dst exists, an earlier Adopt finished
-// and Adopt does nothing.
+// Adopt puts incomplete/<id>/src into staging/<id>/dst, for a downloaded
+// file that is final as it is. It hard-links, or copies when the two folders
+// are on different filesystems, and leaves src in place for Remove, so
+// clearing staging after a crash never loses the download. dst appears
+// whole or not at all. Adopt does nothing when dst already is src, and
+// replaces dst when src changed since.
 func (l *Layout) Adopt(id job.ID, src, dst string) error {
 	inc, err := jobPath(l.incomplete, id)
 	if err != nil {
@@ -63,29 +65,34 @@ func (l *Layout) Adopt(id job.ID, src, dst string) error {
 	if dst, err = inside(stg, dst); err != nil {
 		return err
 	}
-	if _, err := os.Lstat(src); errors.Is(err, fs.ErrNotExist) {
-		if _, derr := os.Lstat(dst); derr == nil {
-			return nil
-		}
+	si, err := os.Stat(src)
+	if err != nil {
+		return wrap(OpStat, err)
 	}
-	if err := wrap(OpRename, l.rename(src, dst)); !errors.Is(err, ErrCrossDevice) {
+	if di, err := os.Stat(dst); err == nil && os.SameFile(si, di) {
+		return nil
+	}
+	tmp := dst + ".adopt"
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return wrap(OpRemove, err)
+	}
+	err = wrap(OpCopy, l.link(src, tmp))
+	if errors.Is(err, ErrCrossDevice) {
+		err = l.copyFile(src, tmp)
+	}
+	if err != nil {
 		return err
 	}
-	if err := l.copyFile(src, dst); err != nil {
-		return err
-	}
-	return wrap(OpRemove, os.Remove(src))
+	return wrap(OpRename, os.Rename(tmp, dst))
 }
 
-// copyFile copies src to a temporary name beside dst, fsyncs it, then
-// renames it into place, so a crash never leaves a short dst.
-func (l *Layout) copyFile(src, dst string) error {
+// copyFile copies src to tmp and fsyncs it.
+func (l *Layout) copyFile(src, tmp string) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return wrap(OpCopy, err)
 	}
 	defer func() { _ = in.Close() }()
-	tmp := dst + ".adopt"
 	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
 	if err != nil {
 		return wrap(OpCopy, err)
@@ -101,5 +108,5 @@ func (l *Layout) copyFile(src, dst string) error {
 		_ = os.Remove(tmp)
 		return wrap(OpCopy, err)
 	}
-	return wrap(OpRename, os.Rename(tmp, dst))
+	return nil
 }
