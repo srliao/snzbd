@@ -136,11 +136,10 @@ func (e *Engine) postFailed(ctx context.Context, ent *entry, state job.State, er
 	}
 	fail := func(r job.Reason) {
 		ent.log.Warn("post-processing failed", "reason", r, "err", err)
+		e.removeWork(ent)
 		if err := e.transition(bg, ent.id, state, job.Failed, func(j *job.Job) { j.Reason = r }); err != nil {
 			ent.log.Error("fail job", "err", err)
-			return
 		}
-		e.removeWork(ent)
 	}
 	var re *job.ReasonError
 	switch {

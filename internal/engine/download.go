@@ -125,12 +125,13 @@ func (e *Engine) download(ctx context.Context, ent *entry, work sched.Work) {
 	damaged := func(j *job.Job) { j.Damaged = out.Progress.Damaged }
 	switch {
 	case out.Reason != "":
+		e.removeWork(ent)
 		err := e.transition(bg, ent.id, job.Downloading, job.Failed, func(j *job.Job) {
 			damaged(j)
 			j.Reason = out.Reason
 		})
-		if err == nil {
-			e.removeWork(ent)
+		if err != nil && !errors.Is(err, store.ErrStateChanged) {
+			ent.log.Error("fail job", "err", err)
 		}
 	case out.Interrupted != nil:
 		e.ckMu.Lock()

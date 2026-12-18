@@ -94,10 +94,11 @@ func newHarness(t *testing.T) *harness {
 // does.
 func (h *harness) open() {
 	h.t.Helper()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	out := io.Discard
 	if testing.Verbose() {
-		log = slog.New(slog.NewTextHandler(os.Stderr, nil))
+		out = os.Stderr
 	}
+	log := slog.New(&failedCheck{Handler: slog.NewTextHandler(out, nil), h: h})
 	e, err := New(h.st, h.pool, h.tools, h.f, metrics.New(prometheus.NewRegistry()), log,
 		WithReady(&h.ready), WithClock(h.clock.now))
 	if err != nil {
@@ -106,6 +107,45 @@ func (h *harness) open() {
 	e.watchEvery = 10 * time.Millisecond
 	e.checkpointEvery = 20 * time.Millisecond
 	h.e = e
+}
+
+// failedCheck fails the test when a job is logged as moving to failed while
+// its work folders are still on disk: history must never show a failed job
+// with partial data left behind.
+type failedCheck struct {
+	slog.Handler
+	h  *harness
+	id string
+}
+
+func (c *failedCheck) WithAttrs(as []slog.Attr) slog.Handler {
+	id := c.id
+	for _, a := range as {
+		if a.Key == "job_id" {
+			id = a.Value.String()
+		}
+	}
+	return &failedCheck{Handler: c.Handler.WithAttrs(as), h: c.h, id: id}
+}
+
+func (c *failedCheck) WithGroup(name string) slog.Handler {
+	return &failedCheck{Handler: c.Handler.WithGroup(name), h: c.h, id: c.id}
+}
+
+func (c *failedCheck) Handle(ctx context.Context, r slog.Record) error {
+	if r.Message == "job state" && c.id != "" {
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "to" && a.Value.String() == string(job.Failed) {
+				for _, root := range []string{c.h.f.Incomplete, c.h.f.Staging} {
+					if _, err := os.Stat(filepath.Join(root, c.id)); err == nil {
+						c.h.t.Errorf("job %s logged failed while %s still holds its folder", c.id, filepath.Base(root))
+					}
+				}
+			}
+			return true
+		})
+	}
+	return c.Handler.Handle(ctx, r)
 }
 
 func (h *harness) start() {
@@ -528,6 +568,69 @@ func TestEncryptedFails(t *testing.T) {
 	}
 }
 
+// postUnrepairable posts a par2 set with 8 lost 4 KiB blocks against 5
+// recovery blocks: beyond repair.
+func (h *harness) postUnrepairable() []byte {
+	h.t.Helper()
+	const set2 = "../core/par2/testdata/set2"
+	entries, err := os.ReadDir(set2)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	var files []enginetest.File
+	for _, e := range entries {
+		b, err := os.ReadFile(filepath.Join(set2, e.Name()))
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		files = append(files, enginetest.File{Name: e.Name(), Data: b})
+	}
+	nzb := h.pool.Post(4096, files...)
+	for seg := range 8 {
+		h.pool.Missing("show.s01e02.mkv", seg)
+	}
+	return nzb
+}
+
+func TestDownloadFailsUnrepairable(t *testing.T) {
+	h := newHarness(t)
+	nzb := h.postUnrepairable()
+	h.start()
+	id := h.add(nzb, "Broken", "tv")
+	j := h.waitState(id, job.Failed)
+	if j.Reason != job.ReasonMissingArticles {
+		t.Fatalf("reason = %q, want missing_articles", j.Reason)
+	}
+	if f := h.files(); len(f) != 0 {
+		t.Fatalf("files left after failure: %q", f)
+	}
+}
+
+// Shutdown while a tool runs: Run returns and the job waits in downloaded,
+// with the tool run once.
+func TestShutdownDuringPostprocessing(t *testing.T) {
+	h := newHarness(t)
+	h.tools.Slow = true
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- h.e.Run(ctx) }()
+	h.eventually("ready", h.ready.Load)
+	id := h.add(h.pool.Post(segSize, enginetest.File{Name: "r.rar", Data: enginetest.Archive("m.mkv", data(2500, 4))}), "R", "tv")
+	h.waitState(id, job.Extracting)
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("Run did not return 3s after cancel; job is %s", h.row(id).State)
+	}
+	if j := h.row(id); j.State != job.Downloaded {
+		t.Fatalf("after shutdown: %s, want downloaded", j.State)
+	}
+}
+
 func TestReleaseAdmissionWhenNothingStarts(t *testing.T) {
 	h := newHarness(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -601,24 +704,7 @@ func TestPrecheckFailsUnrepairableWhileQueued(t *testing.T) {
 	// A stalled article fills the budget of one, so the next job waits.
 	busy := h.pool.Post(segSize, enginetest.File{Name: "busy.bin", Data: data(3000, 15)})
 	h.pool.Stall("busy.bin", 0)
-	const set2 = "../core/par2/testdata/set2"
-	entries, err := os.ReadDir(set2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var files []enginetest.File
-	for _, e := range entries {
-		b, err := os.ReadFile(filepath.Join(set2, e.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		files = append(files, enginetest.File{Name: e.Name(), Data: b})
-	}
-	// 8 lost 4 KiB blocks against 5 recovery blocks: beyond repair.
-	broken := h.pool.Post(4096, files...)
-	for seg := range 8 {
-		h.pool.Missing("show.s01e02.mkv", seg)
-	}
+	broken := h.postUnrepairable()
 	h.start()
 	ida := h.add(busy, "Busy", "tv")
 	h.waitState(ida, job.Downloading)

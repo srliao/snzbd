@@ -242,9 +242,13 @@ func (e *Engine) Run(ctx context.Context) error {
 func (e *Engine) reconcile(context.Context) error { return nil }
 
 // wait blocks until ready holds, calling it under e.mu. It returns false
-// when ctx ends first.
+// once ctx ends, even when ready holds: a stage that stopped for shutdown
+// leaves its job ready to start again.
 func (e *Engine) wait(ctx context.Context, ready func() bool) bool {
 	for {
+		if ctx.Err() != nil {
+			return false
+		}
 		e.mu.Lock()
 		ok, ch := ready(), e.changed
 		e.mu.Unlock()

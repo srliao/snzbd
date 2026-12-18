@@ -2,9 +2,11 @@ package engine
 
 import (
 	"context"
+	"errors"
 
 	"github.com/srliao/snzbd/internal/core/job"
 	"github.com/srliao/snzbd/internal/engine/internal/sched"
+	"github.com/srliao/snzbd/internal/store"
 )
 
 // precheck is the one pre-check running on the STAT lane.
@@ -76,7 +78,8 @@ func (e *Engine) precheck(ctx context.Context) {
 		return
 	}
 	defer e.endStage(ent)
-	if err := e.transition(ctx, ent.id, job.Queued, job.Failed, func(j *job.Job) { j.Reason = v.Reason }); err == nil {
-		e.removeWork(ent)
+	e.removeWork(ent)
+	if err := e.transition(ctx, ent.id, job.Queued, job.Failed, func(j *job.Job) { j.Reason = v.Reason }); err != nil && !errors.Is(err, store.ErrStateChanged) {
+		ent.log.Error("fail job", "err", err)
 	}
 }
