@@ -12,7 +12,7 @@ import (
 )
 
 // Publish moves staging/<id> to a unique name in complete/<folder>. Before
-// the rename it fixes the group and setgid bit of every entry in the tree
+// the rename it fixes the group and mode of every entry in the tree
 // and calls record with the final path, so the path is saved before the
 // folder appears. It returns the final path and how many entries it fixed.
 func (l *Layout) Publish(id job.ID, folder, name string, record func(path string) error) (string, int, error) {

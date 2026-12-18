@@ -19,7 +19,7 @@ func (l *Layout) mkdir(path string) error {
 	if err != nil {
 		return wrap(OpCreate, err)
 	}
-	_, err = l.fixGroup(path)
+	_, err = l.fixEntry(path)
 	return err
 }
 
@@ -35,9 +35,12 @@ func (l *Layout) mkdirAll(path string) error {
 	return l.mkdir(path)
 }
 
-// fixGroup gives path the group of complete/, and the setgid bit when it is
-// a folder. It reports whether it had to change anything.
-func (l *Layout) fixGroup(path string) (bool, error) {
+// fixEntry gives path the group of complete/ and the mode snzbd's own files
+// get under umask 002: 0775 plus setgid for a folder, 0775 for an
+// executable, 0664 for any other file. unrar and 7zz restore the mode stored
+// in an archive, which can be 0644 or 0666, so the umask alone is not enough.
+// It reports whether it had to change anything.
+func (l *Layout) fixEntry(path string) (bool, error) {
 	fi, err := os.Lstat(path)
 	if err != nil {
 		return false, wrap(OpGroup, err)
@@ -49,8 +52,9 @@ func (l *Layout) fixGroup(path string) (bool, error) {
 		}
 		fixed = true
 	}
-	if fi.IsDir() && fi.Mode()&fs.ModeSetgid == 0 {
-		if err := os.Chmod(path, fi.Mode().Perm()|fs.ModeSetgid); err != nil {
+	want, ok := publishMode(fi.Mode())
+	if ok && fi.Mode()&(fs.ModePerm|fs.ModeSetgid) != want {
+		if err := os.Chmod(path, want); err != nil {
 			return false, wrap(OpGroup, err)
 		}
 		fixed = true
@@ -58,7 +62,22 @@ func (l *Layout) fixGroup(path string) (bool, error) {
 	return fixed, nil
 }
 
-// fixTree runs fixGroup on root and everything below it and counts the
+// publishMode returns the mode for a folder or regular file, and false for
+// anything else, such as a symlink, whose mode chmod would not touch.
+func publishMode(m fs.FileMode) (fs.FileMode, bool) {
+	switch {
+	case m.IsDir():
+		return 0o775 | fs.ModeSetgid, true
+	case !m.IsRegular():
+		return 0, false
+	case m&0o111 != 0:
+		return 0o775, true
+	default:
+		return 0o664, true
+	}
+}
+
+// fixTree runs fixEntry on root and everything below it and counts the
 // entries it changed.
 func (l *Layout) fixTree(root string) (int, error) {
 	n := 0
@@ -66,7 +85,7 @@ func (l *Layout) fixTree(root string) (int, error) {
 		if err != nil {
 			return wrap(OpGroup, err)
 		}
-		fixed, err := l.fixGroup(path)
+		fixed, err := l.fixEntry(path)
 		if fixed {
 			n++
 		}

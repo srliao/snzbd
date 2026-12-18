@@ -381,6 +381,79 @@ func TestPublishedTreeGroupAndMode(t *testing.T) {
 	}
 }
 
+// publishedModes publishes job j1 and returns the permission and setgid
+// bits of every entry in the published tree, by path relative to it.
+func publishedModes(t *testing.T, l *Layout) map[string]fs.FileMode {
+	t.Helper()
+	dst, _, err := l.Publish("j1", "movies", "Film", func(string) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	modes := map[string]fs.FileMode{}
+	err = filepath.WalkDir(dst, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		fi, err := d.Info()
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dst, p)
+		modes[rel] = fi.Mode() & (fs.ModePerm | fs.ModeSetgid)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return modes
+}
+
+// Archive tools restore the mode stored in the archive, whatever the umask,
+// so Publish gives every entry the mode snzbd's own files get under umask
+// 002: group-writable, never world-writable, executables kept executable.
+func TestPublishMakesTreeGroupWritable(t *testing.T) {
+	l, _ := newLayout(t)
+	stg, err := l.Stage("j1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := map[string]fs.FileMode{
+		"movie.mkv":    0o644,
+		"movie.nfo":    0o666,
+		"private.txt":  0o600,
+		"run.sh":       0o755,
+		"extras":       0o755,
+		"extras/a.mkv": 0o444,
+	}
+	for _, p := range []string{"movie.mkv", "movie.nfo", "private.txt", "run.sh", "extras/a.mkv"} {
+		writeFile(t, filepath.Join(stg, p), "x")
+	}
+	for p, m := range stored {
+		if err := os.Chmod(filepath.Join(stg, p), m); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := publishedModes(t, l)
+	want := map[string]fs.FileMode{
+		".":            0o775 | fs.ModeSetgid,
+		"movie.mkv":    0o664,
+		"movie.nfo":    0o664,
+		"private.txt":  0o664,
+		"run.sh":       0o775,
+		"extras":       0o775 | fs.ModeSetgid,
+		"extras/a.mkv": 0o664,
+	}
+	for p, w := range want {
+		if got[p] != w {
+			t.Errorf("%s mode %v, want %v", p, got[p], w)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("published %d entries, want %d: %v", len(got), len(want), got)
+	}
+}
+
 func TestPublishOutsideComplete(t *testing.T) {
 	l, _ := newLayout(t)
 	if _, err := l.Stage("j1"); err != nil {
