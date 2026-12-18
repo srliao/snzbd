@@ -39,6 +39,7 @@ web: web-install
     cd web && pnpm exec biome ci .
     cd web && pnpm run typecheck
     cd web && pnpm run depcruise
+    @! grep -rn 'import\.meta\.env' web/src --exclude-dir=config || (echo "only src/shared/config reads import.meta.env" && false)
     cd web && pnpm exec vitest run
     cd web && pnpm run gen
     git diff --exit-code -- web/src/api/generated web/src/app/route-tree.gen.ts

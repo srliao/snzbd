@@ -2,14 +2,7 @@
   "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true, "root": ".." },
   "files": {
-    "includes": [
-      "**",
-      "!!**/dist",
-      "!src/api/generated",
-      "!src/app/route-tree.gen.ts",
-      "!src/shared/ui",
-      "!src/test/public"
-    ]
+    "includes": ["**", "!!**/dist", "!src/api/generated", "!src/app/route-tree.gen.ts", "!src/shared/ui"]
   },
   "formatter": { "enabled": true, "indentStyle": "space", "lineWidth": 120 },
   "linter": {

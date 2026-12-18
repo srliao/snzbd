@@ -38,6 +38,10 @@ module.exports = {
     doNotFollow: { path: "node_modules" },
     exclude: { path: "^src/api/generated/|route-tree\\.gen\\.ts$" },
     tsConfig: { fileName: "tsconfig.json" },
-    enhancedResolveOptions: { extensions: [".ts", ".tsx", ".js"] },
+    enhancedResolveOptions: {
+      extensions: [".ts", ".tsx", ".js"],
+      conditionNames: ["browser", "import", "types", "default"],
+      exportsFields: ["exports"],
+    },
   },
 };
