@@ -5,7 +5,7 @@ export PATH := justfile_directory() + "/.tools:" + env_var('PATH')
 
 default: check
 
-check: fmt vet lint arch test
+check: gen-check fmt vet lint arch test
 
 fmt:
     #!/usr/bin/env bash
@@ -24,6 +24,14 @@ arch:
 
 test:
     go test -race -tags realtools ./...
+
+# Regenerates the /api/v1 Go types from internal/httpapi/openapi.yaml.
+gen:
+    go generate ./internal/httpapi/...
+
+# Fails when the committed generated code is not what the spec generates.
+gen-check: gen
+    git diff --exit-code -- internal/httpapi/openapi.gen.go
 
 tools:
     scripts/fetch-tools.sh
