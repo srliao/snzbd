@@ -26,7 +26,7 @@ import (
 
 // Pool fetches articles from the providers it was last given; *usenet.Pool
 // satisfies it.
-type Pool interface {
+type Pool = interface {
 	sched.Fetcher
 	// SetProviders replaces the provider set. Requests in flight move to the
 	// new set; none fails because of the change.
