@@ -88,9 +88,10 @@ func pauseFor(err error) (PauseReason, bool) {
 	return PauseStorageError, true
 }
 
-// watchLoop credits idle seconds while nothing changes, and lifts
-// no_provider once the pool has capacity again. If no provider works yet,
-// the next fetch fails at once and sets it again.
+// watchLoop credits idle seconds while nothing changes, runs the
+// free-space guard, lifts storage_error once the storage probe passes, and
+// lifts no_provider once the pool has capacity again. If no provider works
+// yet, the next fetch fails at once and sets it again.
 func (e *Engine) watchLoop(ctx context.Context) {
 	t := time.NewTicker(e.watchEvery)
 	defer t.Stop()
@@ -101,11 +102,39 @@ func (e *Engine) watchLoop(ctx context.Context) {
 		case <-t.C:
 		}
 		e.sched.Idle()
+		e.checkSpace()
 		e.mu.Lock()
-		stuck := e.paused[PauseNoProvider]
+		noProvider, storage := e.paused[PauseNoProvider], e.paused[PauseStorageError]
 		e.mu.Unlock()
-		if stuck && e.pool.Capacity() > 0 {
+		if storage {
+			if err := e.layout.Probe(); err == nil {
+				e.log.Info("storage probe passed; resuming")
+				e.setPause(PauseStorageError, false)
+			}
+		}
+		if noProvider && e.pool.Capacity() > 0 {
 			e.setPause(PauseNoProvider, false)
 		}
 	}
+}
+
+// checkSpace reads the free space under incomplete/ and staging/, sets
+// disk_full below minFreeSpace and lifts it above. It reports whether there
+// is room. A failed lookup changes nothing.
+func (e *Engine) checkSpace() bool {
+	free, err := e.layout.FreeSpace()
+	if err != nil {
+		e.log.Warn("free space", "err", err)
+		return true
+	}
+	e.mu.Lock()
+	e.freeSpace = free
+	low := free < minFreeSpace
+	was := e.paused[PauseDiskFull]
+	e.mu.Unlock()
+	if low != was {
+		e.log.Warn("free-space guard", "free", free, "min", uint64(minFreeSpace), "paused", low)
+	}
+	e.setPause(PauseDiskFull, low)
+	return !low
 }

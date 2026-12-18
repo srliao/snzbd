@@ -31,6 +31,9 @@ func (e *Engine) nextQueuedLocked() *entry {
 // admit starts the oldest queued job's download. It reports false when no
 // job started.
 func (e *Engine) admit(ctx context.Context) bool {
+	if !e.checkSpace() {
+		return false
+	}
 	e.mu.Lock()
 	ent := e.nextQueuedLocked()
 	if ent == nil {
