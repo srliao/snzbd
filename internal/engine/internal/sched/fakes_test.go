@@ -207,6 +207,12 @@ type handle struct {
 func (h handle) ReadAt(p []byte, off int64) (int, error) { return h.m.ReadAt(p, off) }
 
 func (h handle) WriteAt(p []byte, off int64) (int, error) {
+	h.fs.mu.Lock()
+	open := h.fs.open[h.i]
+	h.fs.mu.Unlock()
+	if !open {
+		return 0, os.ErrClosed
+	}
 	if h.fs.failWrite != nil {
 		if err := h.fs.failWrite(h.i, off); err != nil {
 			return 0, err

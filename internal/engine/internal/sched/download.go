@@ -277,6 +277,10 @@ func (s *Sched) handle(r *run, ev event) {
 		}
 		s.assess(r, r.plan.setOf[ev.file])
 	case evComplete:
+		// The probe may have requested more of the file since the event.
+		if s.pending(r, ev.file) {
+			return
+		}
 		if k := r.plan.indexSet(ev.file); k >= 0 && r.plan.index[k] == nil {
 			s.parseIndex(r, k)
 		}
@@ -391,6 +395,12 @@ func (s *Sched) match(r *run, k int) {
 	}
 	p.sets[k].Data = data
 	p.known[k] = len(got) == len(ix.Files)
+}
+
+func (s *Sched) pending(r *run, f int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return r.left[f] > 0
 }
 
 func (s *Sched) segDone(r *run, f, seg int) bool {

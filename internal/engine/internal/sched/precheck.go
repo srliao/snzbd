@@ -146,7 +146,8 @@ func (s *Sched) fetchIndex(r *run, f int, lost map[int][]int) (par2.Index, error
 	if size == 0 {
 		size = int64(len(m.b))
 	}
-	return par2.ParseIndex(&reader{r: m}, size)
+	var ra io.ReaderAt = &reader{r: m}
+	return par2.ParseIndex(ra, size)
 }
 
 // memFile is an in-memory file that grows on write.
