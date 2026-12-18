@@ -28,6 +28,12 @@ const (
 	// backoffFor is how long a provider that refused a connection (auth,
 	// 502, unreachable) gets no new connections.
 	backoffFor = 2 * time.Minute
+	// A 502 on a dial while the pool holds a socket to the provider, or
+	// closed one within retryMax, is the provider still counting that socket
+	// against the limit: the provider is up. Only that dial waits, from
+	// retryFirst doubling to retryMax.
+	retryFirst = time.Second
+	retryMax   = 30 * time.Second
 	tickEvery  = time.Second
 )
 
@@ -69,9 +75,12 @@ type provider struct {
 	// Guarded by Pool.mu.
 	conns        []*conn
 	backoffUntil time.Time
-	stats        int    // Stat calls in progress
-	waiting      [2]int // callers waiting for a slot, per lane
-	slots        [2]int // slots held, first try and backfill
+	retryAt      time.Time // no dial before this, after a 502 while connected
+	retryDelay   time.Duration
+	closedAt     time.Time // when the pool last closed a socket to pr
+	stats        int       // Stat calls in progress
+	waiting      [2]int    // callers waiting for a slot, per lane
+	slots        [2]int    // slots held, first try and backfill
 	served       atomic.Int64
 	missing      atomic.Int64
 	backfilled   atomic.Int64
@@ -171,6 +180,10 @@ func (p *Pool) tidy() {
 			p.m.Backoff(pr.name, false)
 			changed = true
 		}
+		if !pr.retryAt.IsZero() && !now.Before(pr.retryAt) {
+			pr.retryAt = time.Time{}
+			changed = true
+		}
 		for _, c := range slices.Clone(pr.conns) {
 			if c.nc != nil && c.inflight == 0 && (c.nc.Err() != nil || now.Sub(c.idleSince) >= p.o.idle) {
 				p.dropLocked(pr, c)
@@ -213,6 +226,29 @@ func (p *Pool) broadcastLocked() {
 }
 
 func (p *Pool) inBackoff(pr *provider) bool { return p.o.now().Before(pr.backoffUntil) }
+
+// dialHeld reports whether pr may start no dial now, so only its open
+// connections count.
+func (p *Pool) dialHeld(pr *provider) bool { return p.inBackoff(pr) || p.o.now().Before(pr.retryAt) }
+
+// connectedLocked reports whether the pool holds a socket to pr or closed one
+// within retryMax.
+func (p *Pool) connectedLocked(pr *provider) bool {
+	for _, c := range pr.conns {
+		if c.nc != nil {
+			return true
+		}
+	}
+	return p.o.now().Sub(pr.closedAt) < retryMax
+}
+
+func (p *Pool) retryLocked(pr *provider) {
+	if p.o.now().Before(pr.retryAt) {
+		return
+	}
+	pr.retryDelay = min(max(2*pr.retryDelay, retryFirst), retryMax)
+	pr.retryAt = p.o.now().Add(pr.retryDelay)
+}
 
 func (p *Pool) backoffLocked(pr *provider, cause error) {
 	if !p.inBackoff(pr) {

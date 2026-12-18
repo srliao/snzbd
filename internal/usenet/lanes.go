@@ -88,7 +88,7 @@ func (p *Pool) usable(pr *provider, l lane) bool {
 }
 
 func (p *Pool) canDial(pr *provider, l lane) bool {
-	if p.inBackoff(pr) || len(pr.conns) >= pr.cfg.Connections {
+	if p.dialHeld(pr) || len(pr.conns) >= pr.cfg.Connections {
 		return false
 	}
 	if l == laneStat {
@@ -212,6 +212,7 @@ func (p *Pool) dropLocked(pr *provider, c *conn) {
 	}
 	if c.nc != nil {
 		_ = c.nc.Close()
+		pr.closedAt = p.o.now()
 	}
 }
 
@@ -245,9 +246,14 @@ func (p *Pool) dialLocked(pr *provider, l lane) {
 				r = metrics.DialAuthError
 			}
 			p.m.Dial(pr.name, r)
-			p.backoffLocked(pr, err)
+			if errors.Is(err, nntp.ErrUnavailable) && p.connectedLocked(pr) {
+				p.retryLocked(pr)
+			} else {
+				p.backoffLocked(pr, err)
+			}
 		default:
 			c.nc, c.idleSince = nc, p.o.now()
+			pr.retryDelay = 0
 			p.m.Dial(pr.name, metrics.DialOK)
 			if c.retiring {
 				p.dropLocked(pr, c)

@@ -473,3 +473,76 @@ func TestNoProviderNeverBlocks(t *testing.T) {
 		t.Fatalf("dials during backoff: %v, want only the first", got)
 	}
 }
+
+// TestPreCheckSurvivesCloseLag starts the STAT lane while fetches hold every
+// connection the provider allows. Opening the lane closes fetch connections
+// and dials new ones at once; a provider that still counts the old sockets
+// answers 502. That says nothing about the provider being down, so no call
+// may get ErrNoProvider and the provider must not back off.
+func TestPreCheckSurvivesCloseLag(t *testing.T) {
+	s := server(t, nntptest.WithMaxConns(6))
+	segs := s.AddFile("f.bin", random(9, 60*partSize), partSize)
+	p := start(t, []*nntptest.Server{s}, []settings.Provider{prov(s, 6, 0)}, WithStatConns(2), WithIdleTimeout(time.Hour))
+
+	done := make(chan struct{})
+	ticked := make(chan struct{})
+	go func() {
+		defer close(ticked)
+		// Lets short dial retries come due; stays well inside backoffFor so
+		// a backoff would still show at the end.
+		for range 60 {
+			select {
+			case <-done:
+				return
+			case <-time.After(100 * time.Millisecond):
+				p.advance(time.Second)
+			}
+		}
+	}()
+	var wg sync.WaitGroup
+	for i := range 2 * len(segs) {
+		sg := segs[i%len(segs)]
+		wg.Go(func() {
+			if _, err := p.Fetch(context.Background(), art(sg.MsgID), &memFile{}); err != nil {
+				t.Errorf("fetch %s: %v", sg.MsgID, err)
+			}
+		})
+	}
+	for i := range 2 * len(segs) {
+		sg := segs[i%len(segs)]
+		wg.Go(func() {
+			if err := p.Stat(context.Background(), art(sg.MsgID)); err != nil {
+				t.Errorf("stat %s: %v", sg.MsgID, err)
+			}
+		})
+	}
+	wg.Wait()
+	close(done)
+	<-ticked
+	if until := p.Snapshot().Providers[0].BackoffUntil; !until.IsZero() {
+		t.Fatalf("provider backed off until %v", until)
+	}
+}
+
+// TestUnavailableWhileUnconnectedBacksOff: a 502 when the pool holds and
+// recently closed no socket means the provider is full of someone else's
+// connections, so it backs off for minutes.
+func TestUnavailableWhileUnconnectedBacksOff(t *testing.T) {
+	s := server(t, nntptest.WithMaxConns(1))
+	s.Add("x", nntptest.EncodeBody(nntptest.Part{Name: "x", FileSize: 3, Data: []byte("abc")}))
+	other, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", s.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Close() }()
+	p := start(t, []*nntptest.Server{s}, []settings.Provider{prov(s, 2, 0)})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := p.Fetch(ctx, art("x"), &memFile{}); !errors.Is(err, article.ErrNoProvider) {
+		t.Fatalf("fetch: %v", err)
+	}
+	until := p.Snapshot().Providers[0].BackoffUntil
+	if want := p.o.now().Add(backoffFor); !until.Equal(want) {
+		t.Fatalf("backoff until %v, want %v", until, want)
+	}
+}
