@@ -1,0 +1,5 @@
+{
+  "target": "react",
+  "autoCodeSplitting": true,
+  "generatedRouteTree": "./src/app/route-tree.gen.ts"
+}

@@ -11,6 +11,7 @@ allow:
 # both fakes are test support, not production edges.
 excludeFiles:
   - "^.*/testdata/.*$"
+  - "^.*/web/node_modules/.*$"
   - "internal/usenet/internal/nntp/[^/]*_test\.go$"
   - "internal/usenet/[^/]*_test\.go$"
   - "internal/engine/[^/]*_test\.go$"
