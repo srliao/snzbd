@@ -199,8 +199,8 @@ func (p *Pool) release(pr *provider, c *conn, tried []outcome, kind article.Kind
 	case kind == article.KindTimeout || c.nc.Err() != nil:
 		p.dropLocked(pr, c)
 	case c.inflight == 0:
-		// A lane switch moves the socket rather than closing it: a provider
-		// still counting a closed socket would refuse the redial with 502.
+		// Move the socket, don't close it: a provider can still count a
+		// closed socket and answer the redial with 502.
 		if c.retiring {
 			c.retiring = false
 			if pr.count(laneStat) < p.reserve(pr) {

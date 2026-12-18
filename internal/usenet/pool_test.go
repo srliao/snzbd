@@ -89,8 +89,7 @@ func (r *rig) metric(t *testing.T, name string) float64 {
 	return 0
 }
 
-// dialed waits for dials in progress to end and returns the conns.
-func (r *rig) dialed(t *testing.T) []ConnSnapshot {
+func (r *rig) settledConns(t *testing.T) []ConnSnapshot {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -417,8 +416,6 @@ func TestOversizeArticle(t *testing.T) {
 	}
 }
 
-// TestStatLaneAndIdleDisconnect: a pre-check on a full, idle pool moves
-// sockets to the STAT lane and back without closing or dialing any.
 func TestStatLaneAndIdleDisconnect(t *testing.T) {
 	s := server(t)
 	segs := s.AddFile("f.bin", random(5, 20*partSize), partSize)
@@ -435,7 +432,7 @@ func TestStatLaneAndIdleDisconnect(t *testing.T) {
 	if got := p.Capacity(); got != 5*2 {
 		t.Fatalf("capacity before pre-check %d", got)
 	}
-	if n := len(p.dialed(t)); n != 5 {
+	if n := len(p.settledConns(t)); n != 5 {
 		t.Fatalf("%d conns before pre-check, want the full 5", n)
 	}
 	for _, sg := range segs {
@@ -443,7 +440,7 @@ func TestStatLaneAndIdleDisconnect(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if dials, n := p.metric(t, "snzbd_provider_dials_total"), len(p.dialed(t)); dials != 5 || n != 5 {
+	if dials, n := p.metric(t, "snzbd_provider_dials_total"), len(p.settledConns(t)); dials != 5 || n != 5 {
 		t.Fatalf("after pre-check: %v dials, %d conns, want the same 5 sockets", dials, n)
 	}
 	p.advance(time.Minute)
@@ -486,7 +483,7 @@ func TestLaneReturnsAfterPreCheck(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	conns := p.dialed(t)
+	conns := p.settledConns(t)
 	for _, c := range conns {
 		if c.Lane != "fetch" {
 			t.Fatalf("conn on the %s lane after the pre-check", c.Lane)

@@ -758,8 +758,6 @@ func (f *laneFetcher) Stat(ctx context.Context, a article.Article) error {
 	return f.fakeFetcher.Stat(ctx, a)
 }
 
-// TestPrecheckEndIsNotBackoff: when a pre-check ends, its lane's slots come
-// back, so the time after it is not provider_backoff.
 func TestPrecheckEndIsNotBackoff(t *testing.T) {
 	f := newFetcher(2)
 	f.hold = make(chan *call)
