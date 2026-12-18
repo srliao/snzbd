@@ -63,3 +63,12 @@ func (s *Sched) flushLocked(now time.Time) {
 	s.m.IdleSeconds(s.idle.reason, now.Sub(s.idle.since))
 	s.idle.since = now
 }
+
+// ProvidersChanged forgets the highest capacity seen, so a provider set
+// with less capacity is not taken for one in backoff.
+func (s *Sched) ProvidersChanged() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.idle.peak = 0
+	s.changedLocked()
+}
