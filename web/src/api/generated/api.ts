@@ -275,6 +275,8 @@ export interface Diagnostics {
   buffers: number;
   buffers_in_use: number;
   providers: ProviderDiagnostics[];
+  /** Entries in complete/ that no job owns, from the last sweep, as absolute paths. Logged and never deleted. */
+  unknown_complete?: string[];
 }
 
 /**

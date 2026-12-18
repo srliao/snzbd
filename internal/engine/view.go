@@ -60,6 +60,9 @@ type Status struct {
 	// FreeSpace is the free bytes under incomplete/ and staging/ at the last
 	// check.
 	FreeSpace uint64
+	// UnknownComplete is the entries in complete/ that no job owns, from the
+	// last sweep, as absolute paths. They are logged and never deleted.
+	UnknownComplete []string
 }
 
 // Jobs returns the queue in queue order, or the history newest first.
@@ -110,7 +113,7 @@ func (e *Engine) Status() Status {
 	idle := e.sched.Idle()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := Status{PauseReasons: e.pauseReasonsLocked(), Speed: e.rateLocked(), Idle: idle.String(), FreeSpace: e.freeSpace}
+	s := Status{PauseReasons: e.pauseReasonsLocked(), Speed: e.rateLocked(), Idle: idle.String(), FreeSpace: e.freeSpace, UnknownComplete: slices.Clone(e.unknown)}
 	for _, ent := range e.jobs {
 		s.Remaining += ent.left()
 	}

@@ -56,8 +56,10 @@ type harness struct {
 	tools *enginetest.Tools
 	clock *clock
 	ready atomic.Bool
-	e     *Engine
-	stop  func()
+	// free is what the free-space stub reports.
+	free atomic.Uint64
+	e    *Engine
+	stop func()
 }
 
 func newHarness(t *testing.T) *harness {
@@ -71,6 +73,7 @@ func newHarness(t *testing.T) *harness {
 		tools: &enginetest.Tools{},
 		clock: &clock{t: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)},
 	}
+	h.free.Store(1 << 40)
 	if err := os.Mkdir(h.f.Complete, 0o777); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +103,8 @@ func (h *harness) open() {
 	}
 	log := slog.New(&failedCheck{Handler: slog.NewTextHandler(out, nil), h: h})
 	e, err := New(h.st, h.pool, h.tools, h.f, metrics.New(prometheus.NewRegistry()), log,
-		WithReady(&h.ready), WithClock(h.clock.now))
+		WithReady(&h.ready), WithClock(h.clock.now),
+		WithFreeSpace(func(string) (uint64, error) { return h.free.Load(), nil }))
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -450,6 +454,9 @@ func TestStorageErrorPausesAndRequeues(t *testing.T) {
 		enginetest.File{Name: "b.bin", Data: data(900, 9)},
 	)
 	h.pool.Stall("a.bin", 0)
+	// The storage probe writes only in the roots, which stay writable here,
+	// so it would lift the pause at once; the test lifts it by hand.
+	h.e.watchEvery = time.Hour
 	h.start()
 	id := h.add(nzb, "S", "tv")
 	h.waitState(id, job.Downloading)
@@ -734,7 +741,7 @@ func TestReleaseAdmissionWhenNothingStarts(t *testing.T) {
 	h.e.releaseAdmission()
 }
 
-func TestAdmissionFailurePausesThenResumes(t *testing.T) {
+func TestAdmissionFailurePausesUntilProbePasses(t *testing.T) {
 	h := newHarness(t)
 	if err := os.Chmod(h.f.Incomplete, 0o500); err != nil {
 		t.Fatal(err)
@@ -750,7 +757,7 @@ func TestAdmissionFailurePausesThenResumes(t *testing.T) {
 	if err := os.Chmod(h.f.Incomplete, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h.e.setPause(PauseStorageError, false)
+	h.eventually("storage probe lifts storage_error", func() bool { return len(h.e.Status().PauseReasons) == 0 })
 	h.waitState(id, job.Completed)
 }
 

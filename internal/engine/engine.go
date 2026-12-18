@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -48,18 +49,26 @@ func WithReady(ready *atomic.Bool) Option { return func(e *Engine) { e.ready = r
 
 func WithClock(now func() time.Time) Option { return func(e *Engine) { e.now = now } }
 
+// WithFreeSpace replaces the statfs lookup behind the free-space guard.
+func WithFreeSpace(f func(dir string) (uint64, error)) Option {
+	return func(e *Engine) { e.layoutOpts = append(e.layoutOpts, jobdir.WithFreeSpace(f)) }
+}
+
 type Engine struct {
 	st     *store.Store
 	pool   Pool
 	layout *jobdir.Layout
-	sched  *sched.Sched
-	post   *postproc.Processor
-	m      *metrics.Set
-	log    *slog.Logger
-	ready  *atomic.Bool
-	now    func() time.Time
+	// complete is the complete/ root, which recorded output paths start with.
+	complete   string
+	layoutOpts []jobdir.Option
+	sched      *sched.Sched
+	post       *postproc.Processor
+	m          *metrics.Set
+	log        *slog.Logger
+	ready      *atomic.Bool
+	now        func() time.Time
 
-	checkpointEvery, watchEvery time.Duration
+	checkpointEvery, watchEvery, housekeepEvery time.Duration
 
 	closing atomic.Bool
 	stages  sync.WaitGroup
@@ -75,6 +84,8 @@ type Engine struct {
 	checking  *precheck
 	speed     speed
 	freeSpace uint64
+	// unknown is the last sweep's complete/ entries that no job owns.
+	unknown []string
 
 	// onMoving runs after the moving transition and before the rename.
 	onMoving func(job.ID)
@@ -114,14 +125,10 @@ type download struct {
 var errDeleted = errors.New("engine: job deleted")
 
 func New(st *store.Store, pool Pool, tools Tools, f Folders, m *metrics.Set, log *slog.Logger, opts ...Option) (*Engine, error) {
-	layout, err := jobdir.New(f.Incomplete, f.Staging, f.Complete)
-	if err != nil {
-		return nil, err
-	}
 	e := &Engine{
 		st:              st,
 		pool:            pool,
-		layout:          layout,
+		complete:        filepath.Clean(f.Complete),
 		sched:           sched.New(pool, m),
 		post:            postproc.New(tools, m),
 		m:               m,
@@ -129,12 +136,17 @@ func New(st *store.Store, pool Pool, tools Tools, f Folders, m *metrics.Set, log
 		now:             time.Now,
 		checkpointEvery: 2 * time.Second,
 		watchEvery:      30 * time.Second,
+		housekeepEvery:  5 * time.Minute,
 		jobs:            map[job.ID]*entry{},
 		paused:          map[PauseReason]bool{},
 		changed:         make(chan struct{}),
 	}
 	for _, o := range opts {
 		o(e)
+	}
+	var err error
+	if e.layout, err = jobdir.New(f.Incomplete, f.Staging, f.Complete, e.layoutOpts...); err != nil {
+		return nil, err
 	}
 	ctx := context.Background()
 	if e.set, err = st.Settings(ctx); err != nil {
@@ -213,11 +225,7 @@ func (e *Engine) Run(ctx context.Context) error {
 	if err := e.reconcile(ctx); err != nil {
 		return err
 	}
-	if free, err := e.layout.FreeSpace(); err == nil {
-		e.mu.Lock()
-		e.freeSpace = free
-		e.mu.Unlock()
-	}
+	e.checkSpace()
 	if e.ready != nil {
 		e.ready.Store(true)
 	}
@@ -227,6 +235,7 @@ func (e *Engine) Run(ctx context.Context) error {
 	wg.Go(func() { e.checkpointLoop(ctx) })
 	wg.Go(func() { e.precheckLoop(ctx) })
 	wg.Go(func() { e.watchLoop(ctx) })
+	wg.Go(func() { e.housekeepLoop(ctx) })
 	<-ctx.Done()
 	e.mu.Lock()
 	e.closing.Store(true)
@@ -236,10 +245,6 @@ func (e *Engine) Run(ctx context.Context) error {
 	e.stages.Wait()
 	return nil
 }
-
-// reconcile settles the states a crash or a SIGTERM left behind, before
-// admission starts.
-func (e *Engine) reconcile(context.Context) error { return nil }
 
 // wait blocks until ready holds, calling it under e.mu. It returns false
 // once ctx ends, even when ready holds: a stage that stopped for shutdown

@@ -76,3 +76,31 @@ func (e *Engine) saveReportLocked(ctx context.Context, ent *entry) {
 func newReport(j job.Job) job.Report {
 	return job.Report{JobID: j.ID, Added: j.Added, Source: j.Source, Key: j.Key, Stages: map[job.State]time.Duration{}}
 }
+
+// drop removes the job's row, with its NZB and report, and its live entry,
+// only while the job is in from: the compare-and-set of a janitor action
+// that ends the job's record rather than moving it. before runs first under
+// the same lock; when it fails, nothing is dropped.
+func (e *Engine) drop(ctx context.Context, id job.ID, from job.State, before func(job.Job) error) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ent := e.jobs[id]
+	if ent == nil {
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	if ent.job.State != from || ent.stage != nil {
+		return fmt.Errorf("%w: job %s is %s, not %s", store.ErrStateChanged, id, ent.job.State, from)
+	}
+	if before != nil {
+		if err := before(ent.job); err != nil {
+			return err
+		}
+	}
+	if err := e.st.RemoveJob(ctx, id, from); err != nil {
+		return err
+	}
+	delete(e.jobs, id)
+	ent.log.Info("job removed", "state", from)
+	e.notifyLocked()
+	return nil
+}

@@ -20,40 +20,45 @@ const WithFiles DeleteOption = iota + 1
 // job's folders. The report stays readable for 14 days.
 func (e *Engine) Delete(ctx context.Context, id job.ID, opts ...DeleteOption) error {
 	withFiles := slices.Contains(opts, WithFiles)
-	var (
-		ent       *entry
-		published string
-	)
 	for {
 		e.mu.Lock()
-		ent = e.jobs[id]
+		ent := e.jobs[id]
 		if ent == nil || ent.job.State == job.Deleted {
 			e.mu.Unlock()
 			return ErrNotFound
 		}
 		from := ent.job.State
 		e.mu.Unlock()
-		// A moving job's folder is in complete/ but the job never completed,
-		// so it goes too.
-		keep := withFiles || from == job.Moving
-		err := e.transition(ctx, id, from, job.Deleted, func(j *job.Job) {
-			j.PurgePending = true
-			if !keep {
-				j.OutputPath = ""
-			}
-			published = j.OutputPath
-		})
-		if errors.Is(err, store.ErrStateChanged) {
-			continue
-		}
-		if err != nil {
+		err := e.deleteFrom(ctx, id, from, withFiles)
+		if !errors.Is(err, store.ErrStateChanged) {
 			return err
 		}
-		break
+	}
+}
+
+// deleteFrom deletes the job only while it is in from, which is the
+// compare-and-set of both Delete and the janitor's DeleteStale.
+func (e *Engine) deleteFrom(ctx context.Context, id job.ID, from job.State, withFiles bool) error {
+	var published string
+	// A moving job's folder is in complete/ but the job never completed, so
+	// it goes too.
+	keep := withFiles || from == job.Moving
+	err := e.transition(ctx, id, from, job.Deleted, func(j *job.Job) {
+		j.PurgePending = true
+		if !keep {
+			j.OutputPath = ""
+		}
+		published = j.OutputPath
+	})
+	if err != nil {
+		return err
 	}
 	ctx = context.WithoutCancel(ctx)
 	e.mu.Lock()
-	st := ent.stage
+	var st *stage
+	if ent := e.jobs[id]; ent != nil {
+		st = ent.stage
+	}
 	e.mu.Unlock()
 	if st != nil {
 		st.cancel(errDeleted)

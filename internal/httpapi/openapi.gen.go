@@ -200,6 +200,9 @@ type Diagnostics struct {
 	PauseReasons []PauseReason         `json:"pause_reasons"`
 	Providers    []ProviderDiagnostics `json:"providers"`
 	Speed        int64                 `json:"speed"`
+
+	// UnknownComplete Entries in complete/ that no job owns, from the last sweep, as absolute paths. Logged and never deleted.
+	UnknownComplete *[]string `json:"unknown_complete,omitempty"`
 }
 
 // Error defines model for Error.

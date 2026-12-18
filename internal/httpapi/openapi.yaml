@@ -501,6 +501,10 @@ components:
         providers:
           type: array
           items: { $ref: "#/components/schemas/ProviderDiagnostics" }
+        unknown_complete:
+          type: array
+          description: Entries in complete/ that no job owns, from the last sweep, as absolute paths. Logged and never deleted.
+          items: { type: string }
     ProviderDiagnostics:
       type: object
       required: [name, group, connections, served, missing, backfilled, conns]
