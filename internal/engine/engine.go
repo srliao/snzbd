@@ -61,12 +61,12 @@ type Engine struct {
 	// complete is the complete/ root, which recorded output paths start with.
 	complete   string
 	layoutOpts []jobdir.Option
-	sched  *sched.Sched
-	post   *postproc.Processor
-	m      *metrics.Set
-	log    *slog.Logger
-	ready  *atomic.Bool
-	now    func() time.Time
+	sched      *sched.Sched
+	post       *postproc.Processor
+	m          *metrics.Set
+	log        *slog.Logger
+	ready      *atomic.Bool
+	now        func() time.Time
 
 	checkpointEvery, watchEvery, housekeepEvery time.Duration
 

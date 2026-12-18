@@ -99,6 +99,9 @@ func (e *Engine) facts(ctx context.Context) (janitor.Facts, []job.Job, error) {
 		CompleteReadable: ls.CompleteReadable,
 		Outputs:          map[job.ID]janitor.Output{},
 	}
+	if !ls.CompleteReadable {
+		return f, jobs, nil
+	}
 	for _, rel := range ls.Complete {
 		f.Complete = append(f.Complete, filepath.Join(e.complete, rel))
 	}

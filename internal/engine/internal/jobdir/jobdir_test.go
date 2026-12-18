@@ -636,3 +636,62 @@ func TestConcurrentWritesSyncAndDone(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestClearStage(t *testing.T) {
+	l, r := newLayout(t)
+	writeFile(t, filepath.Join(r.incomplete, "j1", "a.bin"), "keep")
+	writeFile(t, filepath.Join(r.staging, "j1", "half.mkv"), "drop")
+	for range 2 {
+		if err := l.ClearStage("j1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(r.staging, "j1")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("staging/j1 still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(r.incomplete, "j1", "a.bin")); err != nil {
+		t.Fatalf("incomplete/j1 touched: %v", err)
+	}
+	if err := l.ClearStage("../x"); !errors.Is(err, ErrBadID) {
+		t.Fatalf("ClearStage(../x) = %v, want ErrBadID", err)
+	}
+}
+
+func TestOutputAndRemoveEmpty(t *testing.T) {
+	l, r := newLayout(t)
+	full := filepath.Join(r.complete, "tv", "Full")
+	writeFile(t, filepath.Join(full, "e.mkv"), "x")
+	empty := filepath.Join(r.complete, "tv", "Empty")
+	if err := os.MkdirAll(empty, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(r.complete, "tv", "Missing")
+	for _, c := range []struct {
+		path          string
+		exists, empty bool
+	}{{full, true, false}, {empty, true, true}, {missing, false, false}} {
+		exists, isEmpty, err := l.Output(c.path)
+		if err != nil || exists != c.exists || isEmpty != c.empty {
+			t.Fatalf("Output(%s) = %v %v %v, want %v %v", c.path, exists, isEmpty, err, c.exists, c.empty)
+		}
+	}
+	for _, bad := range []string{"../outside", r.complete} {
+		if _, _, err := l.Output(bad); err == nil {
+			t.Fatalf("Output(%q) succeeded", bad)
+		}
+		if err := l.RemoveEmpty(bad); err == nil {
+			t.Fatalf("RemoveEmpty(%q) succeeded", bad)
+		}
+	}
+	if err := l.RemoveEmpty(full); err == nil {
+		t.Fatal("RemoveEmpty removed a folder with entries")
+	}
+	for _, p := range []string{empty, missing} {
+		if err := l.RemoveEmpty(p); err != nil {
+			t.Fatalf("RemoveEmpty(%s): %v", p, err)
+		}
+	}
+	if _, err := os.Stat(empty); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("empty folder still there: %v", err)
+	}
+}
