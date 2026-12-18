@@ -8,3 +8,5 @@ linters:
     - noctx
     - unconvert
     - usestdlibvars
+run:
+  build-tags: [realtools]
