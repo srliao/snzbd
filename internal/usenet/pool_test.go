@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math/rand"
 	"net"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -86,6 +87,21 @@ func (r *rig) metric(t *testing.T, name string) float64 {
 	}
 	t.Fatalf("no metric %s", name)
 	return 0
+}
+
+func (r *rig) settledConns(t *testing.T) []ConnSnapshot {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		conns := r.Snapshot().Providers[0].Conns
+		if !slices.ContainsFunc(conns, func(c ConnSnapshot) bool { return c.State == "dialing" }) {
+			return conns
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("dials still running: %+v", conns)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 type memFile struct {
@@ -402,7 +418,7 @@ func TestOversizeArticle(t *testing.T) {
 
 func TestStatLaneAndIdleDisconnect(t *testing.T) {
 	s := server(t)
-	segs := s.AddFile("f.bin", random(5, 4*partSize), partSize)
+	segs := s.AddFile("f.bin", random(5, 20*partSize), partSize)
 	p := start(t, []*nntptest.Server{s}, []settings.Provider{prov(s, 5, 0)}, WithStatConns(2), WithIdleTimeout(time.Minute))
 	var wg sync.WaitGroup
 	for _, sg := range segs {
@@ -416,20 +432,16 @@ func TestStatLaneAndIdleDisconnect(t *testing.T) {
 	if got := p.Capacity(); got != 5*2 {
 		t.Fatalf("capacity before pre-check %d", got)
 	}
+	if n := len(p.settledConns(t)); n != 5 {
+		t.Fatalf("%d conns before pre-check, want the full 5", n)
+	}
 	for _, sg := range segs {
 		if err := p.Stat(context.Background(), art(sg.MsgID)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	snap := p.Snapshot()
-	stat := 0
-	for _, c := range snap.Providers[0].Conns {
-		if c.Lane == "stat" {
-			stat++
-		}
-	}
-	if stat == 0 || stat > 2 || len(snap.Providers[0].Conns) > 5 || snap.Capacity != 3*2 {
-		t.Fatalf("lane: %d stat conns, %d conns, capacity %d", stat, len(snap.Providers[0].Conns), snap.Capacity)
+	if dials, n := p.metric(t, "snzbd_provider_dials_total"), len(p.settledConns(t)); dials != 5 || n != 5 {
+		t.Fatalf("after pre-check: %v dials, %d conns, want the same 5 sockets", dials, n)
 	}
 	p.advance(time.Minute)
 	deadline := time.Now().Add(5 * time.Second)
@@ -441,6 +453,44 @@ func TestStatLaneAndIdleDisconnect(t *testing.T) {
 	}
 	if got := p.Capacity(); got != 5*2 {
 		t.Fatalf("capacity after the lane closed %d", got)
+	}
+}
+
+// TestLaneReturnsAfterPreCheck: the STAT lane holds connections only while a
+// Stat runs. Once the pre-check ends, its sockets serve fetches, so Capacity
+// is the provider's whole limit again and no socket closes to make room.
+func TestLaneReturnsAfterPreCheck(t *testing.T) {
+	s := server(t, nntptest.WithMaxConns(5))
+	segs := s.AddFile("f.bin", random(11, 20*partSize), partSize)
+	p := start(t, []*nntptest.Server{s}, []settings.Provider{prov(s, 5, 0)}, WithStatConns(2), WithIdleTimeout(time.Hour))
+	var wg sync.WaitGroup
+	for _, sg := range segs {
+		wg.Go(func() {
+			if err := p.Stat(context.Background(), art(sg.MsgID)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if got := p.Capacity(); got != 5*2 {
+		t.Fatalf("capacity after the pre-check %d, want %d", got, 5*2)
+	}
+	for _, sg := range segs {
+		wg.Go(func() {
+			if _, err := p.Fetch(context.Background(), art(sg.MsgID), &memFile{}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	conns := p.settledConns(t)
+	for _, c := range conns {
+		if c.Lane != "fetch" {
+			t.Fatalf("conn on the %s lane after the pre-check", c.Lane)
+		}
+	}
+	if dials := p.metric(t, "snzbd_provider_dials_total"); dials != float64(len(conns)) {
+		t.Fatalf("%v dials for %d open conns: a socket closed", dials, len(conns))
 	}
 }
 

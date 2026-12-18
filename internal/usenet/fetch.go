@@ -84,7 +84,11 @@ func (p *Pool) Stat(ctx context.Context, a article.Article) error {
 	defer func() {
 		p.mu.Lock()
 		for _, pr := range p.provs {
-			pr.stats--
+			if pr.stats--; pr.stats == 0 {
+				for _, c := range pr.conns {
+					c.lane = laneFetch
+				}
+			}
 		}
 		p.broadcastLocked()
 		p.mu.Unlock()
