@@ -1,0 +1,51 @@
+# Design section 5 (Modules) and section 12 (Edge list). One component per package.
+# Components whose package has not landed yet are skipped; a package with no component fails the check.
+version: 3
+workdir: .
+allow:
+  depOnAnyVendor: true
+  ignoreNotFoundComponents: true
+
+components:
+  job:         { in: internal/core/job }
+  article:     { in: internal/core/article }
+  nzb:         { in: internal/core/nzb }
+  pathsafe:    { in: internal/core/pathsafe }
+  settings:    { in: internal/core/settings }
+  par2:        { in: internal/core/par2 }
+  metrics:     { in: internal/metrics }
+  webui:       { in: web }
+  tools:       { in: internal/tools }
+  yenc:        { in: internal/usenet/internal/yenc }
+  nntp:        { in: internal/usenet/internal/nntp }
+  usenet:      { in: internal/usenet }
+  nntptest:    { in: internal/usenet/nntptest }
+  store:       { in: internal/store }
+  jobdir:      { in: internal/engine/internal/jobdir }
+  janitor:     { in: internal/engine/internal/janitor }
+  sched:       { in: internal/engine/internal/sched }
+  postproc:    { in: internal/engine/internal/postproc }
+  engine:      { in: internal/engine }
+  enginetest:  { in: internal/engine/enginetest }
+  sabnzbd:     { in: internal/httpapi/internal/sabnzbd }
+  httpapi:     { in: internal/httpapi }
+  fakenntp:    { in: cmd/fakenntp }
+  main:        { in: cmd/snzbd }
+
+deps:
+  par2:       { mayDependOn: [nzb] }
+  tools:      { mayDependOn: [job] }
+  nntp:       { mayDependOn: [yenc] }
+  usenet:     { mayDependOn: [nntp, yenc, article, settings, metrics] }
+  nntptest:   { mayDependOn: [nntp, yenc] }
+  store:      { mayDependOn: [job, settings] }
+  jobdir:     { mayDependOn: [job, pathsafe] }
+  janitor:    { mayDependOn: [job, settings] }
+  sched:      { mayDependOn: [job, nzb, par2, article, metrics] }
+  postproc:   { mayDependOn: [job, par2, pathsafe, metrics] }
+  engine:     { mayDependOn: [sched, jobdir, postproc, janitor, job, nzb, settings, article, metrics, store] }
+  enginetest: { mayDependOn: [engine, article, job] }
+  sabnzbd:    { mayDependOn: [engine, job, settings] }
+  httpapi:    { mayDependOn: [engine, job, settings, sabnzbd] }
+  fakenntp:   { mayDependOn: [nntptest] }
+  main:       { anyProjectDeps: true }
