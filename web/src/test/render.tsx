@@ -1,4 +1,5 @@
 import { createMemoryHistory } from "@tanstack/react-router";
+import type { RequestHandler } from "msw";
 import { setupWorker } from "msw/browser";
 import { render } from "vitest-browser-react";
 import { Providers } from "@/app/providers";
@@ -18,4 +19,9 @@ export async function renderApp(url: string, srv: FakeServer) {
   const router = createAppRouter(queryClient, createMemoryHistory({ initialEntries: [url] }));
   const screen = await render(<Providers queryClient={queryClient} router={router} />);
   return { screen, router };
+}
+
+// Puts handlers in front of the fake server's until the next renderApp.
+export function overrideApi(...handlers: RequestHandler[]) {
+  worker.use(...handlers);
 }

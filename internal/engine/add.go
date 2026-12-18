@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
 	"strings"
 
 	"github.com/srliao/snzbd/internal/core/job"
@@ -31,7 +30,7 @@ func (e *Engine) Add(ctx context.Context, data []byte, in AddInput) (id job.ID, 
 	}
 	n, err := nzb.Parse(bytes.NewReader(data))
 	if err != nil {
-		return "", false, fmt.Errorf("%w: %w", ErrInvalidNZB, err)
+		return "", false, err
 	}
 	e.mu.Lock()
 	cat := category(e.set.Categories, in.Category)
