@@ -299,7 +299,7 @@ func TestDeleteKeepsCompletedFilesByDefault(t *testing.T) {
 func TestAddErrors(t *testing.T) {
 	h := newHarness(t)
 	var e Error
-	if code := h.add("bad.nzb", []byte("<nzb>not really"), nil, &e); code != http.StatusBadRequest || !strings.Contains(e.Error, "invalid nzb") {
+	if code := h.add("bad.nzb", []byte("<nzb>not really"), nil, &e); code != http.StatusBadRequest || !strings.HasPrefix(e.Error, "invalid nzb: ") || strings.Count(e.Error, "invalid nzb") != 1 {
 		t.Fatalf("invalid nzb: %d %+v", code, e)
 	}
 	if code := h.add("", nil, map[string]string{"name": "x"}, &e); code != http.StatusBadRequest {

@@ -1,12 +1,16 @@
 import * as z from "zod/mini";
 import { config } from "@/shared/config/config";
 
-const ErrorBody = z.object({ error: z.string() });
+const FieldErrorBody = z.object({ field: z.string(), message: z.string() });
+const ErrorBody = z.object({ error: z.string(), fields: z.optional(z.array(FieldErrorBody)) });
+
+export type FieldError = z.infer<typeof FieldErrorBody>;
 
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly fields: FieldError[] = [],
   ) {
     super(message);
     this.name = "ApiError";
@@ -20,15 +24,15 @@ export async function apiFetch<T>(url: string, init: RequestInit): Promise<T> {
   const res = await fetch(`${config.apiBase}${url}`, init);
   const text = await res.text();
   if (!res.ok) {
-    throw new ApiError(res.status, errorMessage(res, text));
+    throw apiError(res, text);
   }
   return JSON.parse(text || "null");
 }
 
-function errorMessage(res: Response, text: string): string {
+function apiError(res: Response, text: string): ApiError {
   try {
     const body = ErrorBody.safeParse(JSON.parse(text));
-    if (body.success) return body.data.error;
+    if (body.success) return new ApiError(res.status, body.data.error, body.data.fields);
   } catch {}
-  return `${res.status} ${res.statusText}`.trim();
+  return new ApiError(res.status, `${res.status} ${res.statusText}`.trim());
 }

@@ -18,8 +18,18 @@ function Shell() {
             snzbd
           </Link>
           <nav className="flex gap-4 text-sm">
-            <Link to="/" className="text-muted-foreground data-[status=active]:text-foreground">
+            <Link
+              to="/"
+              activeOptions={{ exact: true }}
+              className="text-muted-foreground data-[status=active]:text-foreground"
+            >
               Queue
+            </Link>
+            <Link to="/history" className="text-muted-foreground data-[status=active]:text-foreground">
+              History
+            </Link>
+            <Link to="/settings" className="text-muted-foreground data-[status=active]:text-foreground">
+              Settings
             </Link>
           </nav>
           <div className="ml-auto">

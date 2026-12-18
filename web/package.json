@@ -19,11 +19,13 @@
     "clsx": "^2.1.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-hook-form": "^7.93.0",
     "tailwind-merge": "^3.7.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
+    "@playwright/test": "~1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/router-cli": "^1.168.2",
     "@tanstack/router-plugin": "^1.170.1",

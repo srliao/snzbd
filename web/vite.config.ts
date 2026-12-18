@@ -25,6 +25,7 @@ export default defineConfig({
       "clsx",
       "tailwind-merge",
       "zod/mini",
+      "react-hook-form",
       "msw",
       "msw/browser",
       "vitest-browser-react",

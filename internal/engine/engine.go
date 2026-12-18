@@ -38,7 +38,7 @@ type Folders struct {
 
 var (
 	ErrNotFound     = errors.New("engine: job not found")
-	ErrInvalidNZB   = errors.New("engine: invalid nzb")
+	ErrInvalidNZB   = nzb.ErrInvalid // aliased so the wrapped parse error does not repeat "invalid nzb"
 	ErrShuttingDown = errors.New("engine: shutting down")
 )
 
