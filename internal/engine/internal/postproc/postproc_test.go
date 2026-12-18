@@ -358,3 +358,44 @@ func TestRestartAfterRepair(t *testing.T) {
 		}
 	}
 }
+
+// Damage in the first 16 KiB hides the posted file from the par2 name
+// match, so repair rebuilds the real name beside it. The damaged copy is
+// neither unpacked nor a final file, on the first run or a restart. An
+// unprotected extra file stays final.
+func TestHeadDamagedCopySuperseded(t *testing.T) {
+	for name, damage := range map[string]func([]byte){
+		"zeroed":         func(b []byte) { clear(b[:5000]) },
+		"looks like rar": func(b []byte) { copy(b, rar("")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, "obfuscated")
+			posted := filepath.Join(e.in.Dir, "7d793037a0760186")
+			good, err := os.ReadFile(posted)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bad := slices.Clone(good)
+			damage(bad)
+			e.write(t, "7d793037a0760186", bad)
+			e.write(t, "notes.srt", []byte("1\n00:00:01,000 --> 00:00:02,000\nhi\n"))
+			e.tools.repair = func() { e.write(t, "show.s01e02.mkv", good) }
+			e.in.Damaged = true
+			e.tools.damaged = true
+			want := []File{{Name: "notes.srt", From: "notes.srt"}, {Name: "show.s01e02.mkv", From: "show.s01e02.mkv"}}
+			for _, restart := range []bool{false, true} {
+				e.in.ForceVerify = restart
+				out := e.run(t)
+				if out.Err != nil || !slices.Equal(out.Files, want) {
+					t.Fatalf("restart=%v: files %v err %v, want %v", restart, out.Files, out.Err, want)
+				}
+				for _, c := range e.tools.calls {
+					if strings.HasPrefix(c, "unpack") {
+						t.Fatalf("restart=%v: calls %v", restart, e.tools.calls)
+					}
+				}
+				e.tools.damaged = false
+			}
+		})
+	}
+}

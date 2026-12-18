@@ -96,12 +96,16 @@ func (p *Processor) run(ctx context.Context, in Input, runs *[]job.ToolRun) ([]F
 	if err != nil {
 		return nil, err
 	}
-	names, extra, err := restoreNames(in.Log, in.Dir, dl, sets)
+	names, unmatched, err := restoreNames(in.Log, in.Dir, dl, sets)
 	if err != nil {
 		return nil, err
 	}
 
 	if in.Damaged || in.ForceVerify {
+		var extra []string
+		for _, n := range unmatched {
+			extra = append(extra, filepath.Join(in.Dir, n))
+		}
 		repairing := false
 		for _, s := range sets {
 			index, err := s.link(in.Dir)
@@ -128,6 +132,11 @@ func (p *Processor) run(ctx context.Context, in Input, runs *[]job.ToolRun) ([]F
 				return nil, err
 			}
 		}
+		copies, err := damagedCopies(in.Log, in.Dir, sets, unmatched)
+		if err != nil {
+			return nil, err
+		}
+		names = slices.DeleteFunc(names, func(n string) bool { return slices.Contains(copies, n) })
 	} else {
 		in.Log.InfoContext(ctx, "par2 skipped: tally clean")
 	}

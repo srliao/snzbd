@@ -164,9 +164,9 @@ func link(oldname, newname string) error {
 // restoreNames gives each data file its real name from the par2 index, by
 // a hard link beside it, and returns the names of the data files in dir.
 // Names the index lists but no file matched are included, because repair
-// may create them. extra holds the paths of unmatched files, which par2
-// scans for data blocks.
-func restoreNames(log *slog.Logger, dir string, dl []download, sets []*par2Set) (names, extra []string, err error) {
+// may create them. unmatched holds the data files no set identifies, which
+// par2 scans for data blocks.
+func restoreNames(log *slog.Logger, dir string, dl []download, sets []*par2Set) (names, unmatched []string, err error) {
 	var data []download
 	var cands []par2.Candidate
 	for _, d := range dl {
@@ -231,14 +231,108 @@ func restoreNames(log *slog.Logger, dir string, dl []download, sets []*par2Set) 
 	for _, c := range rest {
 		if !copies[c] {
 			add(data[c].name)
-			extra = append(extra, filepath.Join(dir, data[c].name))
+			unmatched = append(unmatched, data[c].name)
 		}
 	}
 	for n := range listed {
 		add(n)
 	}
 	slices.Sort(names)
-	return names, extra, nil
+	return names, unmatched, nil
+}
+
+const (
+	probes    = 16
+	probeSize = 4 << 10
+)
+
+// damagedCopies returns the unmatched files that hold a par2-listed file's
+// bytes at the same offsets. Call it once par2 has verified or repaired the
+// sets: such a file is a posted copy whose first 16 KiB were damaged, so
+// MatchNames missed it, and the real-named file repair rebuilt supersedes
+// it. Downloads write each article at its offset, so a damaged copy still
+// lines up with the real file outside the damage. It compares probes
+// non-zero windows spread over each file, because damage zeroes or garbles
+// whole articles.
+func damagedCopies(log *slog.Logger, dir string, sets []*par2Set, unmatched []string) ([]string, error) {
+	var copies []string
+	for _, n := range unmatched {
+		for _, s := range sets {
+			real, err := copyOf(dir, n, s.index)
+			if err != nil {
+				return nil, err
+			}
+			if real != "" {
+				log.Info("dropped damaged copy of a par2 file", "file", n, "real", real)
+				copies = append(copies, n)
+				break
+			}
+		}
+	}
+	return copies, nil
+}
+
+// copyOf returns the name of the file listed in ix that shares a non-zero
+// probe window with the file name, or "" when none does.
+func copyOf(dir, name string, ix par2.Index) (string, error) {
+	f, err := os.Open(filepath.Join(dir, name))
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	var windows [][]byte
+	var offsets []int64
+	for i := range int64(probes) {
+		off := info.Size() * i / probes
+		w := make([]byte, min(probeSize, info.Size()-off))
+		if _, err := f.ReadAt(w, off); err != nil {
+			return "", err
+		}
+		if len(w) > 0 && slices.ContainsFunc(w, func(b byte) bool { return b != 0 }) {
+			windows = append(windows, w)
+			offsets = append(offsets, off)
+		}
+	}
+	for _, e := range ix.Files {
+		real := pathsafe.Clean(e.Name)
+		if real == name {
+			continue
+		}
+		same, err := sharesWindow(filepath.Join(dir, real), windows, offsets)
+		if err != nil {
+			return "", err
+		}
+		if same {
+			return real, nil
+		}
+	}
+	return "", nil
+}
+
+func sharesWindow(path string, windows [][]byte, offsets []int64) (bool, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }()
+	buf := make([]byte, probeSize)
+	for i, w := range windows {
+		n, err := f.ReadAt(buf[:len(w)], offsets[i])
+		if err != nil && !errors.Is(err, io.EOF) {
+			return false, err
+		}
+		if n == len(w) && bytes.Equal(buf[:n], w) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 var (
