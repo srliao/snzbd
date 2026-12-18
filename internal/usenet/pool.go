@@ -86,46 +86,138 @@ type provider struct {
 	backfilled   atomic.Int64
 }
 
-// Pool is the hot path from provider sockets to file offsets. It has no job
-// knowledge: callers pass an article and where to write it.
-type Pool struct {
-	o     options
-	m     *metrics.Set
-	log   *slog.Logger
-	bufs  *nntp.BufferPool
+type gen struct {
 	provs []*provider // stable-sorted by group
+	bufs  *nntp.BufferPool
 
-	// ctx bounds dials; it ends when Run returns.
 	ctx  context.Context
 	stop context.CancelFunc
 	wg   sync.WaitGroup // dials
+	// ready is closed once the previous gen's sockets are closed; dials wait
+	// for it so the provider sees the old sockets go first.
+	ready chan struct{}
+
+	retired bool
+}
+
+// Pool is the hot path from provider sockets to file offsets. It has no job
+// knowledge: callers pass an article and where to write it.
+type Pool struct {
+	o   options
+	m   *metrics.Set
+	log *slog.Logger
+
+	swap sync.Mutex
 
 	mu      sync.Mutex
+	cur     *gen
 	changed chan struct{} // closed and replaced on every state change
 	closed  bool
 }
 
-// New builds a pool over providers. It dials nothing until the first Fetch
-// or Stat.
-func New(providers []settings.Provider, m *metrics.Set, log *slog.Logger, opts ...Option) *Pool {
+// New builds a pool with no providers; SetProviders gives it some.
+func New(m *metrics.Set, log *slog.Logger, opts ...Option) *Pool {
 	o := options{statConns: defaultStatConns, timeout: defaultTimeout, idle: defaultIdle, now: time.Now}
 	for _, f := range opts {
 		f(&o)
 	}
+	p := &Pool{o: o, m: m, log: log, changed: make(chan struct{})}
+	p.cur = newGen(nil)
+	close(p.cur.ready)
+	return p
+}
+
+func newGen(providers []settings.Provider) *gen {
 	ctx, stop := context.WithCancel(context.Background())
-	p := &Pool{o: o, m: m, log: log, ctx: ctx, stop: stop, changed: make(chan struct{})}
+	g := &gen{ctx: ctx, stop: stop, ready: make(chan struct{})}
 	conns := 0
 	for _, cfg := range providers {
 		addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
-		p.provs = append(p.provs, &provider{cfg: cfg, name: addr, addr: addr, depth: max(cfg.PipelineDepth, 1)})
+		g.provs = append(g.provs, &provider{cfg: cfg, name: addr, addr: addr, depth: max(cfg.PipelineDepth, 1)})
 		conns += cfg.Connections
 	}
-	slices.SortStableFunc(p.provs, func(a, b *provider) int { return cmp.Compare(a.cfg.Group, b.cfg.Group) })
-	for i, pr := range p.provs {
+	slices.SortStableFunc(g.provs, func(a, b *provider) int { return cmp.Compare(a.cfg.Group, b.cfg.Group) })
+	for i, pr := range g.provs {
 		pr.idx = i
 	}
-	p.bufs = nntp.NewBufferPool(conns+bufMargin, bufSize)
-	return p
+	g.bufs = nntp.NewBufferPool(conns+bufMargin, bufSize)
+	return g
+}
+
+// SetProviders replaces the provider set. Every provider starts over, with
+// no connections, backoff or counts, changed or not. Requests in flight are
+// cut off and retried on the new set. It dials nothing; after Run has
+// returned it does nothing.
+func (p *Pool) SetProviders(providers []settings.Provider) {
+	p.swap.Lock()
+	defer p.swap.Unlock()
+	g := newGen(providers)
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		g.stop()
+		return
+	}
+	old := p.cur
+	p.inheritLocked(g, old)
+	open := p.endLocked(old)
+	p.cur = g
+	p.broadcastLocked()
+	p.mu.Unlock()
+	shut(old, open)
+	p.forget(old, g)
+	close(g.ready)
+	p.report()
+}
+
+// inheritLocked marks g's providers as connected where old held or recently
+// closed a socket to the same address, so a 502 from a provider still
+// counting the old sockets is retried, not backed off.
+func (p *Pool) inheritLocked(g, old *gen) {
+	now := p.o.now()
+	for _, pr := range g.provs {
+		for _, o := range old.provs {
+			switch {
+			case o.addr != pr.addr:
+			case len(o.conns) > 0:
+				pr.closedAt = now
+			case o.closedAt.After(pr.closedAt):
+				pr.closedAt = o.closedAt
+			}
+		}
+	}
+}
+
+func (p *Pool) forget(old, g *gen) {
+	for _, o := range old.provs {
+		if slices.ContainsFunc(g.provs, func(pr *provider) bool { return pr.name == o.name }) {
+			p.m.Backoff(o.name, false)
+		} else {
+			p.m.ForgetProvider(o.name)
+		}
+	}
+}
+
+func (p *Pool) endLocked(g *gen) []*nntp.Conn {
+	g.retired = true
+	g.stop()
+	var open []*nntp.Conn
+	for _, pr := range g.provs {
+		for _, c := range pr.conns {
+			if c.nc != nil {
+				open = append(open, c.nc)
+			}
+		}
+		pr.conns = nil
+	}
+	return open
+}
+
+func shut(g *gen, open []*nntp.Conn) {
+	for _, nc := range open {
+		_ = nc.Close()
+	}
+	g.wg.Wait()
 }
 
 // Run closes idle connections, ends backoffs and reports metrics until ctx
@@ -146,24 +238,15 @@ func (p *Pool) Run(ctx context.Context) error {
 }
 
 func (p *Pool) close() {
+	p.swap.Lock()
+	defer p.swap.Unlock()
 	p.mu.Lock()
 	p.closed = true
-	p.stop()
-	var open []*nntp.Conn
-	for _, pr := range p.provs {
-		for _, c := range pr.conns {
-			if c.nc != nil {
-				open = append(open, c.nc)
-			}
-		}
-		pr.conns = nil
-	}
+	g := p.cur
+	open := p.endLocked(g)
 	p.broadcastLocked()
 	p.mu.Unlock()
-	for _, nc := range open {
-		_ = nc.Close()
-	}
-	p.wg.Wait()
+	shut(g, open)
 	p.report()
 }
 
@@ -174,7 +257,7 @@ func (p *Pool) tidy() {
 	defer p.mu.Unlock()
 	now := p.o.now()
 	changed := false
-	for _, pr := range p.provs {
+	for _, pr := range p.cur.provs {
 		if !pr.backoffUntil.IsZero() && !now.Before(pr.backoffUntil) {
 			pr.backoffUntil = time.Time{}
 			p.m.Backoff(pr.name, false)
@@ -204,7 +287,7 @@ func (p *Pool) report() {
 }
 
 func (p *Pool) reportLocked() {
-	for _, pr := range p.provs {
+	for _, pr := range p.cur.provs {
 		open, busy := 0, 0
 		for _, c := range pr.conns {
 			if c.nc != nil {
@@ -217,7 +300,7 @@ func (p *Pool) reportLocked() {
 		p.m.ConnState(pr.name, pr.cfg.Connections, open, busy)
 		p.m.ProviderSlots(pr.name, pr.slots[0], pr.slots[1])
 	}
-	p.m.BufferPool(p.bufs.InUse(), p.bufs.Len())
+	p.m.BufferPool(p.cur.bufs.InUse(), p.cur.bufs.Len())
 }
 
 func (p *Pool) broadcastLocked() {

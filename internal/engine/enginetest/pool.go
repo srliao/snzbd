@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"slices"
 	"sync"
 
 	"github.com/srliao/snzbd/internal/core/article"
+	"github.com/srliao/snzbd/internal/core/settings"
 )
 
 const provider = "enginetest"
@@ -32,6 +34,7 @@ type Pool struct {
 	noProvider bool
 	release    chan struct{}
 	fetched    int
+	sets       [][]settings.Provider
 }
 
 type post struct {
@@ -107,6 +110,20 @@ func (p *Pool) SetNoProvider(on bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.noProvider = on
+}
+
+// SetProviders only records providers; the fake serves the same either way.
+func (p *Pool) SetProviders(providers []settings.Provider) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sets = append(p.sets, providers)
+}
+
+// ProviderSets is every provider set SetProviders was given, in order.
+func (p *Pool) ProviderSets() [][]settings.Provider {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.sets)
 }
 
 func (p *Pool) Fetched() int {

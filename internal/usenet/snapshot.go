@@ -2,7 +2,7 @@ package usenet
 
 import "time"
 
-// Snapshot is the pool's live state for diagnostics.
+// Snapshot is the current provider set's live state for diagnostics.
 type Snapshot struct {
 	Capacity     int
 	Buffers      int
@@ -32,8 +32,8 @@ func (p *Pool) Snapshot() Snapshot {
 	capacity := p.Capacity()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	s := Snapshot{Capacity: capacity, Buffers: p.bufs.Len(), BuffersInUse: p.bufs.InUse()}
-	for _, pr := range p.provs {
+	s := Snapshot{Capacity: capacity, Buffers: p.cur.bufs.Len(), BuffersInUse: p.cur.bufs.InUse()}
+	for _, pr := range p.cur.provs {
 		ps := ProviderSnapshot{
 			Name: pr.name, Group: pr.cfg.Group, Connections: pr.cfg.Connections,
 			Served: pr.served.Load(), Missing: pr.missing.Load(), Backfilled: pr.backfilled.Load(),

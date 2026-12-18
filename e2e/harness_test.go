@@ -198,9 +198,6 @@ type node struct {
 
 var listeningLine = regexp.MustCompile(`msg=listening addr=(\S+)`)
 
-// startNode starts snzbd, saves pv as its only provider with conns
-// connections, and restarts it, because a provider change applies at the
-// next start.
 func startNode(t *testing.T, work string, pv provider, conns int, extraEnv ...string) *node {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(work, "complete"), 0o775); err != nil {
@@ -223,8 +220,6 @@ func startNode(t *testing.T, work string, pv provider, conns int, extraEnv ...st
 		"connections": conns, "group": 0, "pipeline_depth": 4,
 	}}
 	n.native(http.MethodPut, "/api/v1/settings", set, nil)
-	n.stop(syscall.SIGTERM)
-	n.start()
 	return n
 }
 

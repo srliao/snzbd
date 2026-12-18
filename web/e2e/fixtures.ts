@@ -135,8 +135,7 @@ export async function dropFile(page: Page, path: string, name: string) {
 }
 
 // Each test gets its own folders, a fakenntp serving one 384 KiB file in
-// three articles behind a password, and an snzbd with that provider saved
-// and restarted so it applies.
+// three articles behind a password, and an snzbd with that provider saved.
 export const test = base.extend<{ app: App }>({
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads a fixture's dependencies from this pattern.
   app: async ({}, use, testInfo) => {
@@ -178,7 +177,6 @@ export const test = base.extend<{ app: App }>({
         },
       ];
       await app.api("PUT", "/api/v1/settings", settings);
-      await app.restart();
       await use(app);
       await app.stop();
     } finally {

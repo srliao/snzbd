@@ -53,6 +53,7 @@ type harness struct {
 	f     Folders
 	st    *store.Store
 	pool  *enginetest.Pool
+	real  Pool
 	tools *enginetest.Tools
 	clock *clock
 	ready atomic.Bool
@@ -102,7 +103,11 @@ func (h *harness) open() {
 		out = os.Stderr
 	}
 	log := slog.New(&failedCheck{Handler: slog.NewTextHandler(out, nil), h: h})
-	e, err := New(h.st, h.pool, h.tools, h.f, metrics.New(prometheus.NewRegistry()), log,
+	var pool Pool = h.pool
+	if h.real != nil {
+		pool = h.real
+	}
+	e, err := New(h.st, pool, h.tools, h.f, metrics.New(prometheus.NewRegistry()), log,
 		WithReady(&h.ready), WithClock(h.clock.now),
 		WithFreeSpace(func(string) (uint64, error) { return h.free.Load(), nil }))
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 var (
 	errTimeout = errors.New("usenet: request timed out")
 	errBounds  = errors.New("usenet: yEnc part out of bounds")
+	errRetired = errors.New("usenet: provider set replaced")
 )
 
 // Fetch downloads a from the first provider, in group order, that has it,
@@ -33,17 +34,20 @@ func (p *Pool) Fetch(ctx context.Context, a article.Article, w io.WriterAt) (art
 		b    *nntp.Body
 		part article.Part
 	)
-	err := p.ask(ctx, laneFetch, &res, func(ctx context.Context, nc *nntp.Conn) error {
-		var err error
-		b, err = nc.Body(ctx, a.MessageID)
-		if err == nil {
-			part, err = bounds(b)
-		}
-		if err != nil && b != nil {
-			b.Release()
-			b = nil
-		}
-		return err
+	err := p.onCurrent(func(g *gen) error {
+		res = article.Result{}
+		return p.ask(ctx, g, laneFetch, &res, func(ctx context.Context, nc *nntp.Conn) error {
+			var err error
+			b, err = nc.Body(ctx, a.MessageID)
+			if err == nil {
+				part, err = bounds(b)
+			}
+			if err != nil && b != nil {
+				b.Release()
+				b = nil
+			}
+			return err
+		})
 	})
 	if err != nil {
 		res.Total = time.Since(start)
@@ -76,14 +80,18 @@ func (p *Pool) Fetch(ctx context.Context, a article.Article, w io.WriterAt) (art
 // Stat reports nil when a provider has a, on the STAT lane. Its errors are
 // Fetch's, without the write.
 func (p *Pool) Stat(ctx context.Context, a article.Article) error {
+	return p.onCurrent(func(g *gen) error { return p.stat(ctx, g, a) })
+}
+
+func (p *Pool) stat(ctx context.Context, g *gen, a article.Article) error {
 	p.mu.Lock()
-	for _, pr := range p.provs {
+	for _, pr := range g.provs {
 		pr.stats++
 	}
 	p.mu.Unlock()
 	defer func() {
 		p.mu.Lock()
-		for _, pr := range p.provs {
+		for _, pr := range g.provs {
 			if pr.stats--; pr.stats == 0 {
 				for _, c := range pr.conns {
 					c.lane = laneFetch
@@ -94,20 +102,34 @@ func (p *Pool) Stat(ctx context.Context, a article.Article) error {
 		p.mu.Unlock()
 	}()
 	var res article.Result
-	return p.ask(ctx, laneStat, &res, func(ctx context.Context, nc *nntp.Conn) error {
+	return p.ask(ctx, g, laneStat, &res, func(ctx context.Context, nc *nntp.Conn) error {
 		return nc.Stat(ctx, a.MessageID)
 	})
+}
+
+func (p *Pool) onCurrent(f func(*gen) error) error {
+	for {
+		p.mu.Lock()
+		g, closed := p.cur, p.closed
+		p.mu.Unlock()
+		if closed {
+			return article.ErrClosed
+		}
+		if err := f(g); !errors.Is(err, errRetired) {
+			return err
+		}
+	}
 }
 
 // ask runs do on providers in group order until one serves, recording each
 // answer in res.Attempts. A 430 or a corrupt article moves on to the next
 // provider; a refusing provider is put in backoff and skipped; a timeout or
 // a broken connection ends the call.
-func (p *Pool) ask(ctx context.Context, l lane, res *article.Result, do func(context.Context, *nntp.Conn) error) error {
-	tried := make([]outcome, len(p.provs))
+func (p *Pool) ask(ctx context.Context, g *gen, l lane, res *article.Result, do func(context.Context, *nntp.Conn) error) error {
+	tried := make([]outcome, len(g.provs))
 	var bad error
 	for {
-		pr, c, err := p.acquire(ctx, l, tried)
+		pr, c, err := p.acquire(ctx, g, l, tried)
 		switch {
 		case errors.Is(err, errExhausted) && bad != nil:
 			return bad
@@ -121,9 +143,12 @@ func (p *Pool) ask(ctx context.Context, l lane, res *article.Result, do func(con
 		timedOut := ctx.Err() == nil && rctx.Err() != nil
 		cancel()
 		kind := classify(ctx, err, timedOut)
-		p.release(pr, c, tried, kind, err)
-		if kind == "" {
+		retired := p.release(g, pr, c, tried, kind, err)
+		switch {
+		case kind == "":
 			return err
+		case retired && err != nil:
+			return errRetired
 		}
 		res.Attempts = append(res.Attempts, article.Attempt{Provider: pr.name, Kind: kind})
 		switch kind {
@@ -144,9 +169,6 @@ func (p *Pool) ask(ctx context.Context, l lane, res *article.Result, do func(con
 		case article.KindTimeout:
 			return fmt.Errorf("usenet: %s: %w", pr.name, errTimeout)
 		case article.KindConn:
-			if p.isClosed() {
-				return article.ErrClosed
-			}
 			if !errors.Is(err, nntp.ErrUnavailable) {
 				return fmt.Errorf("usenet: %s: %w", pr.name, err)
 			}
@@ -186,10 +208,4 @@ func bounds(b *nntp.Body) (article.Part, error) {
 		return part, fmt.Errorf("%w: part %d-%d of %d, %d bytes", errBounds, part.Begin, part.End, b.Begin.Size, len(b.Data))
 	}
 	return part, nil
-}
-
-func (p *Pool) isClosed() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.closed
 }

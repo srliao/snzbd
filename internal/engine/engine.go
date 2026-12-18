@@ -24,8 +24,14 @@ import (
 	"github.com/srliao/snzbd/internal/store"
 )
 
-// Pool fetches articles; *usenet.Pool satisfies it.
-type Pool = sched.Fetcher
+// Pool fetches articles from the providers it was last given; *usenet.Pool
+// satisfies it.
+type Pool = interface {
+	sched.Fetcher
+	// SetProviders replaces the provider set. Requests in flight move to the
+	// new set; none fails because of the change.
+	SetProviders([]settings.Provider)
+}
 
 // Tools runs par2, unrar and 7zz; *tools.Runner satisfies it.
 type Tools = postproc.Tools
@@ -69,6 +75,8 @@ type Engine struct {
 	now        func() time.Time
 
 	checkpointEvery, watchEvery, housekeepEvery time.Duration
+
+	updating sync.Mutex
 
 	closing atomic.Bool
 	stages  sync.WaitGroup
@@ -152,6 +160,7 @@ func New(st *store.Store, pool Pool, tools Tools, f Folders, m *metrics.Set, log
 	if e.set, err = st.Settings(ctx); err != nil {
 		return nil, err
 	}
+	pool.SetProviders(e.set.Providers)
 	jobs, err := st.Jobs(ctx)
 	if err != nil {
 		return nil, err

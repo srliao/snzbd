@@ -4,6 +4,7 @@
 package metrics
 
 import (
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -62,6 +63,8 @@ type Set struct {
 	toolTime *prometheus.HistogramVec
 
 	sabCalls *prometheus.CounterVec
+
+	gone sync.Map
 }
 
 // New registers every series, plus the Go runtime and process collectors, on
@@ -145,20 +148,51 @@ func New(reg prometheus.Registerer) *Set {
 	return s
 }
 
-// ConnState reports a provider's connection counts.
+// ConnState reports a provider's connection counts. A provider reported here
+// is configured, so its recordings count again.
 func (s *Set) ConnState(provider string, configured, open, busy int) {
+	s.gone.Delete(provider)
 	s.connsConfigured.WithLabelValues(provider).Set(float64(configured))
 	s.connsOpen.WithLabelValues(provider).Set(float64(open))
 	s.connsBusy.WithLabelValues(provider).Set(float64(busy))
 }
 
+// ForgetProvider deletes every series of a provider no longer configured and
+// drops its recordings until ConnState reports it again.
+func (s *Set) ForgetProvider(provider string) {
+	s.gone.Store(provider, struct{}{})
+	l := prometheus.Labels{"provider": provider}
+	s.connsConfigured.DeletePartialMatch(l)
+	s.connsOpen.DeletePartialMatch(l)
+	s.connsBusy.DeletePartialMatch(l)
+	s.backoff.DeletePartialMatch(l)
+	s.backoffs.DeletePartialMatch(l)
+	s.dials.DeletePartialMatch(l)
+	s.articles.DeletePartialMatch(l)
+	s.bytes.DeletePartialMatch(l)
+	s.firstByte.DeletePartialMatch(l)
+	s.fetch.DeletePartialMatch(l)
+	s.slots.DeletePartialMatch(l)
+}
+
+func (s *Set) forgotten(provider string) bool {
+	_, ok := s.gone.Load(provider)
+	return ok
+}
+
 // Dial counts one connection attempt.
 func (s *Set) Dial(provider string, r DialResult) {
+	if s.forgotten(provider) {
+		return
+	}
 	s.dials.WithLabelValues(provider, r.String()).Inc()
 }
 
 // Backoff marks a provider entering (true) or leaving (false) backoff.
 func (s *Set) Backoff(provider string, on bool) {
+	if s.forgotten(provider) {
+		return
+	}
 	if on {
 		s.backoffs.WithLabelValues(provider).Inc()
 		s.backoff.WithLabelValues(provider).Set(1)
@@ -170,14 +204,19 @@ func (s *Set) Backoff(provider string, on bool) {
 // ArticleOutcome counts one provider's outcome for one article. An article
 // tried on two providers counts twice.
 func (s *Set) ArticleOutcome(provider string, o Outcome) {
+	if s.forgotten(provider) {
+		return
+	}
 	s.articles.WithLabelValues(provider, o.String()).Inc()
 }
 
 // ObserveArticle records the bytes and timings of one served article.
 func (s *Set) ObserveArticle(a Article) {
-	s.bytes.WithLabelValues(a.Provider).Add(float64(a.Bytes))
-	s.firstByte.WithLabelValues(a.Provider).Observe(a.FirstByte.Seconds())
-	s.fetch.WithLabelValues(a.Provider).Observe(a.Total.Seconds())
+	if !s.forgotten(a.Provider) {
+		s.bytes.WithLabelValues(a.Provider).Add(float64(a.Bytes))
+		s.firstByte.WithLabelValues(a.Provider).Observe(a.FirstByte.Seconds())
+		s.fetch.WithLabelValues(a.Provider).Observe(a.Total.Seconds())
+	}
 	s.decode.Observe(a.Decode.Seconds())
 	s.bufferWait.Observe(a.BufferWait.Seconds())
 	if a.Write > 0 {
@@ -208,6 +247,9 @@ func (s *Set) InFlight(articles, capacity int) {
 
 // ProviderSlots reports the in-flight slots a provider holds.
 func (s *Set) ProviderSlots(provider string, firstTry, backfill int) {
+	if s.forgotten(provider) {
+		return
+	}
 	s.slots.WithLabelValues(provider, "first_try").Set(float64(firstTry))
 	s.slots.WithLabelValues(provider, "backfill").Set(float64(backfill))
 }

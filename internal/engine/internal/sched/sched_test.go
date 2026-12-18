@@ -744,6 +744,25 @@ func TestIdleReasons(t *testing.T) {
 	}
 }
 
+func TestProvidersChangedResetsPeak(t *testing.T) {
+	f := newFetcher(2)
+	f.hold = make(chan *call)
+	s, _ := newSched(t, f)
+	wait := engine(t.Context(), t, s, work("j", f.synth("j", 1, 3), newFiles()))
+	held := []*call{next(t, f.hold), next(t, f.hold)}
+	f.capacity.Store(1)
+	s.ProvidersChanged()
+	if r := s.Idle(); r != metrics.IdleConnsSaturated {
+		t.Errorf("idle after a provider change lowered capacity: %v", r)
+	}
+	f.capacity.Store(2)
+	for _, c := range held {
+		close(c.release)
+	}
+	close(next(t, f.hold).release)
+	wait()
+}
+
 // laneFetcher holds one slot for its STAT lane while a Stat runs, as
 // usenet.Pool does, and reads the budget mid-Stat as engine's Idle timer may.
 type laneFetcher struct {

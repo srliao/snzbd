@@ -105,7 +105,7 @@ func run(work, nntpAddr, caPath, data string) error {
 	}
 	reg := prometheus.NewRegistry()
 	m := metrics.New(reg)
-	pool := usenet.New(set.Providers, m, log, usenet.WithRootCAs(roots))
+	pool := usenet.New(m, log, usenet.WithRootCAs(roots))
 	var ready atomic.Bool
 	eng, err := engine.New(st, pool, tools.New(log), folders, m, log, engine.WithReady(&ready))
 	if err != nil {

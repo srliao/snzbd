@@ -7,7 +7,7 @@ import { overrideApi, renderApp } from "@/test/render";
 const section = (name: string) => page.getByRole("region", { name });
 
 describe("settings page", () => {
-  it("shows the settings with the password masked and the restart note", async () => {
+  it("shows the settings with the password masked and the reconnect note", async () => {
     await renderApp("/settings", fakeServer());
 
     const providers = section("Providers");
@@ -15,7 +15,7 @@ describe("settings page", () => {
     const password = providers.getByLabelText("Password");
     await expect.element(password).toHaveAttribute("type", "password");
     await expect.element(password).toHaveValue("[redacted]");
-    await expect.element(providers.getByText("Provider changes apply after a restart.")).toBeVisible();
+    await expect.element(providers.getByText("Saving changed providers reconnects every provider.")).toBeVisible();
     await expect.element(section("API key").getByRole("textbox")).toHaveValue("0123456789abcdef0123456789abcdef");
     await expect.element(section("Cleanup").getByLabelText("Days")).toHaveValue(14);
   });
