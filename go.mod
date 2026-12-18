@@ -2,6 +2,9 @@ module github.com/srliao/snzbd
 
 go 1.27
 
+// node_modules ships stray .go files (flatted).
+ignore ./web/node_modules
+
 tool (
 	github.com/fe3dback/go-arch-lint
 	github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
