@@ -105,6 +105,19 @@ func TestAddedProviderResumesQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.waitState(id, job.Completed)
+
+	open := s.Conns()
+	if open == 0 {
+		t.Fatal("no connection open after the download")
+	}
+	if err := h.e.UpdateSettings(t.Context(), h.e.Settings()); err != nil {
+		t.Fatal(err)
+	}
+	// A swap closes every socket and dials none until asked.
+	time.Sleep(200 * time.Millisecond)
+	if got := s.Conns(); got != open {
+		t.Fatalf("an unchanged save left %d of %d connections", got, open)
+	}
 }
 
 func TestFixedCredentialsResume(t *testing.T) {
