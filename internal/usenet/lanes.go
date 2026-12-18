@@ -26,14 +26,14 @@ type conn struct {
 	lane      lane
 	nc        *nntp.Conn // nil while dialing
 	inflight  int
-	retiring  bool // takes no new requests; closes when idle
+	retiring  bool // takes no new requests; moves to the STAT lane when idle
 	idleSince time.Time
 }
 
 // reserve is how many of pr's connections the STAT lane holds: none unless a
-// Stat runs or a lane connection is still open, and never the last one.
+// Stat runs, and never the last one.
 func (p *Pool) reserve(pr *provider) int {
-	if pr.stats == 0 && pr.count(laneStat) == 0 {
+	if pr.stats == 0 {
 		return 0
 	}
 	return min(p.o.statConns, pr.cfg.Connections-1)
@@ -132,7 +132,11 @@ func (p *Pool) acquire(ctx context.Context, l lane, tried []outcome) (*provider,
 			return nil, nil, err
 		}
 		for _, pr := range cands {
-			if c := pr.free(p.laneFor(pr, l)); c != nil {
+			ln := p.laneFor(pr, l)
+			if ln == laneStat {
+				p.retireLocked(pr)
+			}
+			if c := pr.free(ln); c != nil {
 				c.inflight++
 				pr.slots[kind]++
 				return pr, c, nil
@@ -143,9 +147,6 @@ func (p *Pool) acquire(ctx context.Context, l lane, tried []outcome) (*provider,
 			ln := p.laneFor(pr, l)
 			pr.waiting[ln]++
 			waits = append(waits, wait{pr, ln})
-			if ln == laneStat {
-				p.retireLocked(pr)
-			}
 			if pr.waiting[ln] > pr.dialing(ln)*pr.depth && p.canDial(pr, ln) {
 				p.dialLocked(pr, ln)
 			}
@@ -167,7 +168,7 @@ func (p *Pool) acquire(ctx context.Context, l lane, tried []outcome) (*provider,
 }
 
 // retireLocked makes room for the STAT lane: fetch connections over the
-// fetch share stop taking requests and close once idle.
+// fetch share move to the STAT lane, at once if idle, else once idle.
 func (p *Pool) retireLocked(pr *provider) {
 	for pr.count(laneFetch) > pr.cfg.Connections-p.reserve(pr) {
 		var pick *conn
@@ -176,9 +177,10 @@ func (p *Pool) retireLocked(pr *provider) {
 				pick = c
 			}
 		}
-		pick.retiring = true
-		if pick.inflight == 0 && pick.nc != nil {
-			p.dropLocked(pr, pick)
+		if pick.inflight == 0 {
+			pick.lane = laneStat
+		} else {
+			pick.retiring = true
 		}
 	}
 }
@@ -196,9 +198,15 @@ func (p *Pool) release(pr *provider, c *conn, tried []outcome, kind article.Kind
 	switch {
 	case kind == article.KindTimeout || c.nc.Err() != nil:
 		p.dropLocked(pr, c)
-	case c.inflight == 0 && c.retiring:
-		p.dropLocked(pr, c)
 	case c.inflight == 0:
+		// A lane switch moves the socket rather than closing it: a provider
+		// still counting a closed socket would refuse the redial with 502.
+		if c.retiring {
+			c.retiring = false
+			if pr.count(laneStat) < p.reserve(pr) {
+				c.lane = laneStat
+			}
+		}
 		c.idleSince = p.o.now()
 	}
 	p.broadcastLocked()
@@ -255,9 +263,6 @@ func (p *Pool) dialLocked(pr *provider, l lane) {
 			c.nc, c.idleSince = nc, p.o.now()
 			pr.retryDelay = 0
 			p.m.Dial(pr.name, metrics.DialOK)
-			if c.retiring {
-				p.dropLocked(pr, c)
-			}
 		}
 	})
 }

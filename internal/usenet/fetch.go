@@ -84,7 +84,13 @@ func (p *Pool) Stat(ctx context.Context, a article.Article) error {
 	defer func() {
 		p.mu.Lock()
 		for _, pr := range p.provs {
-			pr.stats--
+			if pr.stats--; pr.stats == 0 {
+				// The lane's connections are idle now; they serve fetches
+				// rather than close, so the provider sees no new dials.
+				for _, c := range pr.conns {
+					c.lane = laneFetch
+				}
+			}
 		}
 		p.broadcastLocked()
 		p.mu.Unlock()
