@@ -5,7 +5,7 @@ export PATH := justfile_directory() + "/.tools:" + env_var('PATH')
 
 default: check
 
-check: fmt vet lint arch test
+check: gen-check fmt vet lint arch test
 
 fmt:
     #!/usr/bin/env bash
@@ -24,6 +24,12 @@ arch:
 
 test:
     go test -race -tags realtools ./...
+
+gen:
+    go generate ./internal/httpapi/...
+
+gen-check: gen
+    git diff --exit-code -- internal/httpapi/openapi.gen.go
 
 tools:
     scripts/fetch-tools.sh

@@ -1,0 +1,524 @@
+openapi: 3.0.3
+info:
+  title: snzbd native API
+  version: "1"
+  description: |
+    The native API of snzbd, a Usenet downloader. The web UI, agents and
+    other clients use it. It has no key and no login; it sits behind the home
+    ingress. Inside v1, changes are additive only: new routes and new optional
+    fields. A breaking change means /api/v2.
+
+    Sizes are bytes, speeds are bytes per second and durations are seconds.
+paths:
+  /api/v1/jobs:
+    get:
+      operationId: listJobs
+      summary: List the queue, or the history with final=true.
+      description: The queue is in queue order; the history is newest first. Deleted jobs are in neither.
+      parameters:
+        - name: final
+          in: query
+          description: false lists the queue, true lists the history (completed and failed jobs).
+          schema: { type: boolean, default: false }
+        - $ref: "#/components/parameters/State"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200":
+          description: One page of jobs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+    post:
+      operationId: addJob
+      summary: Add an NZB.
+      description: |
+        Adding the same release again while its first job is queued, downloading
+        or completed returns that job with existed true and status 200. A failed
+        or deleted match makes a new job.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [nzb]
+              properties:
+                nzb:
+                  type: string
+                  format: binary
+                  description: The NZB file, at most 64 MiB.
+                name:
+                  type: string
+                  description: Output folder name. Defaults to the file name without .nzb.
+                category:
+                  type: string
+                  description: Category name. Empty or unknown uses the default category.
+                priority:
+                  type: integer
+                  description: Stored, not acted on.
+      responses:
+        "200":
+          description: The release is already queued, downloading or completed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AddResult" }
+        "201":
+          description: A new job was queued.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AddResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/jobs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/JobID"
+    get:
+      operationId: getJob
+      summary: Get one job from the queue or the history.
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteJob
+      summary: Delete a job in any state.
+      description: |
+        Stops the job's download or tools, removes its incomplete and staging
+        folders and hides it. The report stays readable for 14 days.
+      parameters:
+        - name: files
+          in: query
+          description: Also remove a completed job's folder in complete/.
+          schema: { type: boolean, default: false }
+      responses:
+        "204": { description: "Deleted." }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/jobs/{id}/report:
+    parameters:
+      - $ref: "#/components/parameters/JobID"
+    get:
+      operationId: getJobReport
+      summary: Get a job's report, live while it runs and kept 14 days after delete.
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Report" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/history:
+    get:
+      operationId: listHistory
+      summary: List completed and failed jobs, newest first. Same as /api/v1/jobs?final=true.
+      parameters:
+        - $ref: "#/components/parameters/State"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200":
+          description: One page of jobs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /api/v1/pause:
+    post:
+      operationId: pause
+      summary: Pause the whole queue. Articles in flight finish; nothing is cancelled.
+      responses:
+        "204": { description: "Paused." }
+  /api/v1/resume:
+    post:
+      operationId: resume
+      summary: Clear the user pause. Other pause reasons stay until their cause is gone.
+      responses:
+        "204": { description: "Resumed." }
+  /api/v1/status:
+    get:
+      operationId: getStatus
+      summary: The queue's live state and stats, from memory.
+      responses:
+        "200":
+          description: The status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+  /api/v1/settings:
+    get:
+      operationId: getSettings
+      summary: Get the settings. Provider passwords are masked as "[redacted]".
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+    put:
+      operationId: putSettings
+      summary: Replace the settings.
+      description: |
+        A provider password of "[redacted]" keeps the stored password of the
+        provider with the same host and user. Category and cleanup changes apply
+        at once; provider changes apply at the next restart.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Settings" }
+      responses:
+        "200":
+          description: The saved settings, masked as on GET.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/categories:
+    get:
+      operationId: listCategories
+      summary: List the categories. Change them through PUT /api/v1/settings.
+      responses:
+        "200":
+          description: The categories.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CategoryList" }
+  /api/v1/providers:
+    get:
+      operationId: listProviders
+      summary: List the providers with masked passwords. Change them through PUT /api/v1/settings.
+      responses:
+        "200":
+          description: The providers.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProviderList" }
+  /api/v1/diagnostics:
+    get:
+      operationId: getDiagnostics
+      summary: Live connection states and idle numbers, without Prometheus.
+      responses:
+        "200":
+          description: The diagnostics snapshot.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Diagnostics" }
+  /api/v1/openapi.json:
+    get:
+      operationId: getOpenAPI
+      summary: This document as JSON.
+      responses:
+        "200":
+          description: The OpenAPI document.
+          content:
+            application/json:
+              schema: { type: object }
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Liveness. Always 200; touches no disk and no lock.
+      responses:
+        "200":
+          description: Alive.
+          content:
+            text/plain:
+              schema: { type: string }
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Readiness. 200 once startup reconcile is done, else 503.
+      responses:
+        "200":
+          description: Ready.
+          content:
+            text/plain:
+              schema: { type: string }
+        "503":
+          description: Not ready.
+          content:
+            text/plain:
+              schema: { type: string }
+components:
+  parameters:
+    JobID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    State:
+      name: state
+      in: query
+      description: Only jobs in this state.
+      schema: { $ref: "#/components/schemas/JobState" }
+    Page:
+      name: page
+      in: query
+      description: Page number, from 1.
+      schema: { type: integer, minimum: 1, default: 1 }
+    PerPage:
+      name: per_page
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
+  responses:
+    BadRequest:
+      description: The request is malformed, or the NZB is invalid.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: No such job.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    TooLarge:
+      description: The upload is larger than 64 MiB.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unprocessable:
+      description: The settings are invalid; fields lists each invalid field.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unavailable:
+      description: The server is shutting down.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        fields:
+          type: array
+          items: { $ref: "#/components/schemas/FieldError" }
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field: { type: string, example: "providers[0].port" }
+        message: { type: string }
+    AddResult:
+      type: object
+      required: [id, existed]
+      properties:
+        id: { type: string }
+        existed: { type: boolean }
+    JobState:
+      type: string
+      enum: [queued, downloading, downloaded, verifying, repairing, extracting, moving, completed, failed, deleted]
+    JobReason:
+      type: string
+      description: Why a job failed.
+      enum: [missing_articles, encrypted, unsafe_entry, repair_failed, tool_failed, publish_failed]
+    Source:
+      type: string
+      enum: [arr, ui]
+    PauseReason:
+      type: string
+      enum: [user, disk_full, storage_error, no_provider]
+    IdleReason:
+      type: string
+      description: Why the link is not full. A measurement, not a control.
+      enum: [no_work, paused, provider_backoff, backfill, buffer_wait, conns_saturated]
+    Job:
+      type: object
+      required: [id, name, category, source, priority, state, paused, size, downloaded, percent, time_left, output_name, output_path, stale, added]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        category: { type: string }
+        source: { $ref: "#/components/schemas/Source" }
+        priority: { type: integer }
+        state: { $ref: "#/components/schemas/JobState" }
+        reason: { $ref: "#/components/schemas/JobReason" }
+        paused:
+          type: boolean
+          description: The job waits for a download and the queue has a pause reason.
+        size: { type: integer, format: int64, description: "NZB bytes; 0 once final." }
+        downloaded: { type: integer, format: int64, description: "NZB bytes; 0 once final." }
+        percent: { type: number, format: double, minimum: 0, maximum: 100 }
+        time_left:
+          type: number
+          format: double
+          description: Seconds until downloaded at the current speed, counting the jobs ahead; 0 when unknown or done.
+        output_name: { type: string }
+        output_path: { type: string, description: "The folder in complete/ once completed." }
+        stale:
+          type: boolean
+          description: An *arr job that has sat in complete/ past the cleanup rule's days.
+        added: { type: string, format: date-time }
+        finished: { type: string, format: date-time }
+    JobList:
+      type: object
+      required: [jobs, total, page, per_page]
+      properties:
+        jobs:
+          type: array
+          items: { $ref: "#/components/schemas/Job" }
+        total: { type: integer, description: "Jobs matching the filter, over all pages." }
+        page: { type: integer }
+        per_page: { type: integer }
+    Report:
+      type: object
+      required: [job_id, added, source, key, publish_fixes, tool_runs, missing_by_provider, stages]
+      properties:
+        job_id: { type: string }
+        added: { type: string, format: date-time }
+        source: { $ref: "#/components/schemas/Source" }
+        key: { type: string, description: "The idempotency key, a hash of the sorted Message-IDs." }
+        precheck: { $ref: "#/components/schemas/Precheck" }
+        missing_by_provider:
+          type: object
+          additionalProperties: { type: integer }
+        par2: { $ref: "#/components/schemas/Par2Blocks" }
+        tool_runs:
+          type: array
+          items: { $ref: "#/components/schemas/ToolRun" }
+        publish_fixes: { type: integer, description: "Names changed to make the published name unique and safe." }
+        reason: { $ref: "#/components/schemas/JobReason" }
+        stages:
+          type: object
+          description: Seconds spent in each state.
+          additionalProperties: { type: number, format: double }
+    Precheck:
+      type: object
+      description: STAT results of the pre-check while the job was queued.
+      required: [checked, missing]
+      properties:
+        checked: { type: integer }
+        missing: { type: integer }
+    Par2Blocks:
+      type: object
+      description: par2 recovery blocks needed against those available.
+      required: [needed, available]
+      properties:
+        needed: { type: integer }
+        available: { type: integer }
+    ToolRun:
+      type: object
+      required: [tool, args, exit_code, duration, output_tail]
+      properties:
+        tool: { type: string }
+        args:
+          type: array
+          items: { type: string }
+        exit_code: { type: integer }
+        duration: { type: number, format: double }
+        output_tail: { type: string, description: "The last 50 lines of output." }
+    Status:
+      type: object
+      required: [pause_reasons, speed, idle_reason, remaining, time_left, free_space]
+      properties:
+        pause_reasons:
+          type: array
+          description: Empty when the queue runs.
+          items: { $ref: "#/components/schemas/PauseReason" }
+        speed: { type: integer, format: int64 }
+        idle_reason: { $ref: "#/components/schemas/IdleReason" }
+        remaining: { type: integer, format: int64, description: "Bytes left to download in the queue." }
+        time_left: { type: number, format: double }
+        free_space: { type: integer, format: int64, description: "Free bytes under incomplete/ and staging/ at the last check." }
+    Settings:
+      type: object
+      required: [providers, categories, cleanup, api_key]
+      properties:
+        providers:
+          type: array
+          items: { $ref: "#/components/schemas/Provider" }
+        categories:
+          type: array
+          items: { $ref: "#/components/schemas/Category" }
+        cleanup: { $ref: "#/components/schemas/Cleanup" }
+        api_key:
+          type: string
+          description: The key for the SABnzbd API (/api) only. Shown so it can be copied into Sonarr and Radarr.
+    Provider:
+      type: object
+      required: [host, port, user, password, connections, group, pipeline_depth]
+      properties:
+        host: { type: string }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        user: { type: string }
+        password: { type: string, description: '"[redacted]" in responses when set.' }
+        connections: { type: integer, minimum: 1 }
+        group:
+          type: integer
+          minimum: 0
+          description: Lower groups are asked first; higher ones backfill missing articles.
+        pipeline_depth: { type: integer, minimum: 1 }
+    Category:
+      type: object
+      required: [name, folder, default]
+      properties:
+        name: { type: string }
+        folder: { type: string, description: "A folder under complete/." }
+        default: { type: boolean, description: "UI uploads and unknown categories land here." }
+    Cleanup:
+      type: object
+      required: [arr_delete, days]
+      properties:
+        arr_delete: { type: boolean, description: "Delete *arr jobs that sat in complete/ past days." }
+        days: { type: integer, minimum: 1 }
+    CategoryList:
+      type: object
+      required: [categories]
+      properties:
+        categories:
+          type: array
+          items: { $ref: "#/components/schemas/Category" }
+    ProviderList:
+      type: object
+      required: [providers]
+      properties:
+        providers:
+          type: array
+          items: { $ref: "#/components/schemas/Provider" }
+    Diagnostics:
+      type: object
+      description: |
+        Built from the pool's and the engine's live state. Connection states are
+        dialing, idle, busy or retiring; lanes are fetch or stat.
+      required: [idle_reason, pause_reasons, speed, capacity, buffers, buffers_in_use, providers]
+      properties:
+        idle_reason: { $ref: "#/components/schemas/IdleReason" }
+        pause_reasons:
+          type: array
+          items: { $ref: "#/components/schemas/PauseReason" }
+        speed: { type: integer, format: int64 }
+        capacity: { type: integer, description: "Usable connections times pipeline depth." }
+        buffers: { type: integer }
+        buffers_in_use: { type: integer }
+        providers:
+          type: array
+          items: { $ref: "#/components/schemas/ProviderDiagnostics" }
+    ProviderDiagnostics:
+      type: object
+      required: [name, group, connections, served, missing, backfilled, conns]
+      properties:
+        name: { type: string }
+        group: { type: integer }
+        connections: { type: integer, description: "The configured limit." }
+        backoff_until: { type: string, format: date-time, description: "Absent when not in backoff." }
+        served: { type: integer, format: int64 }
+        missing: { type: integer, format: int64 }
+        backfilled: { type: integer, format: int64, description: "Served articles an earlier provider had answered 430 for." }
+        conns:
+          type: array
+          items: { $ref: "#/components/schemas/ConnDiagnostics" }
+    ConnDiagnostics:
+      type: object
+      required: [lane, state, in_flight]
+      properties:
+        lane: { type: string }
+        state: { type: string }
+        in_flight: { type: integer }

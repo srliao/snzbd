@@ -5,7 +5,12 @@ import (
 	"slices"
 
 	"github.com/srliao/snzbd/internal/core/settings"
+	"github.com/srliao/snzbd/internal/engine/internal/jobdir"
 )
+
+// ErrCrossDevice is what UpdateSettings returns when a category folder is
+// not on complete/'s filesystem.
+var ErrCrossDevice = jobdir.ErrCrossDevice
 
 // Settings returns the current settings from memory.
 func (e *Engine) Settings() settings.Settings {

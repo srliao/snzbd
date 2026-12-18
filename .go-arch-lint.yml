@@ -7,13 +7,14 @@ allow:
   ignoreNotFoundComponents: true
 
 # Go tooling skips testdata; drivers there are run by hand with go run.
-# nntp and usenet tests run against the nntptest fake and engine tests against the enginetest fakes (design section 9, Testing);
+# nntp and usenet tests run against the nntptest fake, engine and httpapi tests against the enginetest fakes (design section 9, Testing);
 # both fakes are test support, not production edges.
 excludeFiles:
   - "^.*/testdata/.*$"
   - "internal/usenet/internal/nntp/[^/]*_test\.go$"
   - "internal/usenet/[^/]*_test\.go$"
   - "internal/engine/[^/]*_test\.go$"
+  - "internal/httpapi/[^/]*_test\.go$"
 
 components:
   job:         { in: internal/core/job }
