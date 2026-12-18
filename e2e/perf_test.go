@@ -81,9 +81,9 @@ func TestPerf(t *testing.T) {
 				// The last job stays, so its file can be checked after the clock stops.
 				if len(pending) == 0 {
 					last = s.Storage
-					break
+				} else {
+					n.sab(url.Values{"mode": {"history"}, "name": {"delete"}, "value": {s.NzoID}, "del_files": {"1"}}, nil)
 				}
-				n.sab(url.Values{"mode": {"history"}, "name": {"delete"}, "value": {s.NzoID}, "del_files": {"1"}}, nil)
 			case "Failed":
 				t.Fatalf("job %s failed: %+v", s.NzoID, s)
 			}

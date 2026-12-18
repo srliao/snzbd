@@ -181,6 +181,13 @@ func TestDeleteDuringUnpackLeavesNothing(t *testing.T) {
 
 	id := n.addFile("Many.Files.2026", release(t, src, served(t, src), nil))
 	n.waitHistory(id, time.Minute, "Extracting")
+	// Extracting starts with a listing; wait until unrar is writing files.
+	for deadline := time.Now().Add(time.Minute); staged(n) < 100; {
+		if time.Now().After(deadline) {
+			t.Fatalf("unrar wrote no files under staging/ within a minute: %+v", n.history())
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 	n.sab(url.Values{"mode": {"history"}, "name": {"delete"}, "value": {id}, "del_files": {"1"}}, nil)
 	n.requireTree()
 	for _, s := range n.history() {
@@ -191,6 +198,16 @@ func TestDeleteDuringUnpackLeavesNothing(t *testing.T) {
 	// A killed unrar must not leave files behind after the delete returns.
 	time.Sleep(time.Second)
 	n.requireTree()
+}
+
+func staged(n *node) int {
+	c := 0
+	for _, e := range n.tree() {
+		if strings.HasPrefix(e, "staging/") {
+			c++
+		}
+	}
+	return c
 }
 
 func TestSIGTERMMidDownloadResumes(t *testing.T) {
