@@ -69,6 +69,15 @@ describe("history page", () => {
     expect(router.state.location.search).toEqual({ page: 2 });
   });
 
+  it("moves a page past the end to the last page", async () => {
+    const jobs = Array.from({ length: 51 }, (_, i) => done(`Job.${String(i + 1).padStart(2, "0")}`));
+    const { router } = await renderApp("/history?page=99", fakeServer({ jobs }));
+
+    await expect.element(page.getByText("Page 2 of 2")).toBeVisible();
+    await expect.element(page.getByText("Job.51")).toBeVisible();
+    expect(router.state.location.search).toEqual({ page: 2 });
+  });
+
   it("says so when nothing has finished", async () => {
     await renderApp("/history?state=failed", fakeServer());
     await expect.element(page.getByText("No failed jobs.")).toBeVisible();

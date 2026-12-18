@@ -1,7 +1,8 @@
+import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { fakeServer } from "@/test/handlers/api";
-import { renderApp } from "@/test/render";
+import { overrideApi, renderApp } from "@/test/render";
 
 const section = (name: string) => page.getByRole("region", { name });
 
@@ -102,5 +103,18 @@ describe("settings page", () => {
     expect(srv.settings.api_key).toMatch(/^[0-9a-f]{32}$/);
     expect(srv.settings.api_key).not.toBe("0123456789abcdef0123456789abcdef");
     await expect.element(section("API key").getByRole("textbox")).toHaveValue(srv.settings.api_key);
+  });
+
+  it("keeps the dialog open with the error when regenerating fails", async () => {
+    const srv = fakeServer();
+    const before = srv.settings.api_key;
+    await renderApp("/settings", srv);
+    overrideApi(http.put("/api/v1/settings", () => HttpResponse.json({ error: "disk full" }, { status: 500 })));
+
+    await page.getByRole("button", { name: "Regenerate" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Regenerate" }).click();
+
+    await expect.element(page.getByRole("alertdialog").getByText("disk full")).toBeVisible();
+    expect(srv.settings.api_key).toBe(before);
   });
 });

@@ -15,9 +15,10 @@ import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { useSaveSettings } from "./queries";
 
-// 32 hex characters, the shape of a SABnzbd key.
+// 32 hex characters, the shape of a SABnzbd key. crypto.randomUUID exists
+// only in secure contexts, and users reach snzbd over plain http on the LAN.
 function newKey() {
-  return crypto.randomUUID().replaceAll("-", "");
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export function ApiKey({ settings }: { settings: Settings }) {

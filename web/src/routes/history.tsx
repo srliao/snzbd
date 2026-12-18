@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Navigate, useNavigate } from "@tanstack/react-router";
 import * as z from "zod/mini";
 import { type HistoryFilter, historyQuery, historyStates } from "@/features/jobs/queries";
 import { buttonVariants } from "@/shared/ui/button";
@@ -24,6 +24,16 @@ function HistoryPage() {
   const { data } = useSuspenseQuery(historyQuery(filter));
   const navigate = useNavigate({ from: Route.fullPath });
   const pages = Math.max(1, Math.ceil(data.total / data.per_page));
+  if (filter.page > pages) {
+    return (
+      <Navigate
+        from={Route.fullPath}
+        to="."
+        search={{ state: filter.state, page: pages > 1 ? pages : undefined }}
+        replace
+      />
+    );
+  }
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
