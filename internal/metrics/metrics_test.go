@@ -253,7 +253,6 @@ func TestForgetProvider(t *testing.T) {
 		t.Error("the other provider's series went too")
 	}
 
-	// A request served before the change can finish after it.
 	m.Dial(gone, DialOK)
 	m.Backoff(gone, true)
 	m.ArticleOutcome(gone, OutcomeServed)

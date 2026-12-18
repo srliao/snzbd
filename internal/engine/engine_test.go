@@ -48,12 +48,11 @@ func (c *clock) advance(d time.Duration) {
 }
 
 type harness struct {
-	t    *testing.T
-	root string
-	f    Folders
-	st   *store.Store
-	pool *enginetest.Pool
-	// real, when set, is the pool the engine gets in place of pool.
+	t     *testing.T
+	root  string
+	f     Folders
+	st    *store.Store
+	pool  *enginetest.Pool
 	real  Pool
 	tools *enginetest.Tools
 	clock *clock

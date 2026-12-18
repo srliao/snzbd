@@ -24,8 +24,8 @@ func (e *Engine) Settings() settings.Settings {
 // Changed providers replace the pool's whole provider set and lift the
 // no_provider pause if the new set has capacity.
 func (e *Engine) UpdateSettings(ctx context.Context, s settings.Settings) error {
-	e.setMu.Lock()
-	defer e.setMu.Unlock()
+	e.updating.Lock()
+	defer e.updating.Unlock()
 	if err := settings.Validate(s); err != nil {
 		return err
 	}

@@ -86,14 +86,10 @@ type provider struct {
 	backfilled   atomic.Int64
 }
 
-// gen is one provider set with its connections, backoffs, counts and
-// decode buffers. Its provider list never changes: SetProviders builds a new
-// gen and retires the old one, and every request runs on one gen.
 type gen struct {
 	provs []*provider // stable-sorted by group
 	bufs  *nntp.BufferPool
 
-	// ctx bounds dials; it ends when the gen is retired.
 	ctx  context.Context
 	stop context.CancelFunc
 	wg   sync.WaitGroup // dials
@@ -101,7 +97,7 @@ type gen struct {
 	// for it so the provider sees the old sockets go first.
 	ready chan struct{}
 
-	retired bool // guarded by Pool.mu
+	retired bool
 }
 
 // Pool is the hot path from provider sockets to file offsets. It has no job
@@ -111,7 +107,6 @@ type Pool struct {
 	m   *metrics.Set
 	log *slog.Logger
 
-	// swap orders SetProviders and shutdown; taken before mu.
 	swap sync.Mutex
 
 	mu      sync.Mutex
@@ -193,8 +188,6 @@ func (p *Pool) inheritLocked(g, old *gen) {
 	}
 }
 
-// forget drops the metric series of old's providers that g lacks and ends
-// the backoff gauge of the rest.
 func (p *Pool) forget(old, g *gen) {
 	for _, o := range old.provs {
 		if slices.ContainsFunc(g.provs, func(pr *provider) bool { return pr.name == o.name }) {
@@ -205,8 +198,6 @@ func (p *Pool) forget(old, g *gen) {
 	}
 }
 
-// endLocked marks g retired, stops its dials and hands back its open
-// sockets for shut to close.
 func (p *Pool) endLocked(g *gen) []*nntp.Conn {
 	g.retired = true
 	g.stop()
@@ -222,8 +213,6 @@ func (p *Pool) endLocked(g *gen) []*nntp.Conn {
 	return open
 }
 
-// shut closes a retired gen's sockets and waits for its dials, which close
-// whatever they still connect.
 func shut(g *gen, open []*nntp.Conn) {
 	for _, nc := range open {
 		_ = nc.Close()

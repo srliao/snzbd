@@ -57,7 +57,6 @@ func TestProviderChangeAppliesAtOnce(t *testing.T) {
 	}
 }
 
-// realPool gives h a usenet.Pool trusting s, run until the test ends.
 func realPool(t *testing.T, h *harness, s *nntptest.Server) {
 	t.Helper()
 	p := usenet.New(metrics.New(prometheus.NewRegistry()), slog.New(slog.DiscardHandler), usenet.WithRootCAs(s.RootCAs()))
@@ -75,7 +74,6 @@ func serverProvider(s *nntptest.Server) settings.Provider {
 	return settings.Provider{Host: host, Port: n, Connections: 2, PipelineDepth: 2}
 }
 
-// postNZB serves data as name on s and returns its NZB.
 func postNZB(s *nntptest.Server, name string, data []byte) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, `<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"><file poster="p" date="1700000000" subject="&quot;%s&quot; yEnc"><groups><group>alt.binaries.test</group></groups><segments>`, name)
@@ -113,7 +111,6 @@ func TestAddedProviderResumesQueue(t *testing.T) {
 	if err := h.e.UpdateSettings(t.Context(), h.e.Settings()); err != nil {
 		t.Fatal(err)
 	}
-	// A swap closes every socket and dials none until asked.
 	time.Sleep(200 * time.Millisecond)
 	if got := s.Conns(); got != open {
 		t.Fatalf("an unchanged save left %d of %d connections", got, open)

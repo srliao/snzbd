@@ -7,7 +7,6 @@ import (
 )
 
 // outcome is what one provider has said about the article being fetched.
-// tried slices are indexed like gen.provs.
 type outcome uint8
 
 const (

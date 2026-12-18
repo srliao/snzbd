@@ -76,9 +76,7 @@ type Engine struct {
 
 	checkpointEvery, watchEvery, housekeepEvery time.Duration
 
-	// setMu orders UpdateSettings calls, so the pool gets the providers
-	// saved last.
-	setMu sync.Mutex
+	updating sync.Mutex
 
 	closing atomic.Bool
 	stages  sync.WaitGroup

@@ -15,8 +15,6 @@ import (
 var (
 	errTimeout = errors.New("usenet: request timed out")
 	errBounds  = errors.New("usenet: yEnc part out of bounds")
-	// errRetired means SetProviders retired the gen a request ran on; the
-	// request starts over on the current one.
 	errRetired = errors.New("usenet: provider set replaced")
 )
 
@@ -109,8 +107,6 @@ func (p *Pool) stat(ctx context.Context, g *gen, a article.Article) error {
 	})
 }
 
-// onCurrent runs f on the current gen, and again on the next one each time
-// f returns errRetired.
 func (p *Pool) onCurrent(f func(*gen) error) error {
 	for {
 		p.mu.Lock()
@@ -128,8 +124,7 @@ func (p *Pool) onCurrent(f func(*gen) error) error {
 // ask runs do on providers in group order until one serves, recording each
 // answer in res.Attempts. A 430 or a corrupt article moves on to the next
 // provider; a refusing provider is put in backoff and skipped; a timeout or
-// a broken connection ends the call. Any failure once g is retired is
-// errRetired.
+// a broken connection ends the call.
 func (p *Pool) ask(ctx context.Context, g *gen, l lane, res *article.Result, do func(context.Context, *nntp.Conn) error) error {
 	tried := make([]outcome, len(g.provs))
 	var bad error

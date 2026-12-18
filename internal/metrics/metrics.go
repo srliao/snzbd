@@ -64,8 +64,6 @@ type Set struct {
 
 	sabCalls *prometheus.CounterVec
 
-	// gone holds providers forgotten and not configured since; their late
-	// recordings are dropped so the deleted series stay deleted.
 	gone sync.Map
 }
 

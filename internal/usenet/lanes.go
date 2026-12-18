@@ -186,8 +186,7 @@ func (p *Pool) retireLocked(pr *provider) {
 }
 
 // release returns c's slot, taken for tried, after a request that ended
-// with kind and err. It reports whether g is retired, and then changes
-// nothing.
+// with kind and err.
 func (p *Pool) release(g *gen, pr *provider, c *conn, tried []outcome, kind article.Kind, err error) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -229,8 +228,6 @@ func (p *Pool) dropLocked(pr *provider, c *conn) {
 	}
 }
 
-// dialLocked adds a dialing connection to pr and dials it in the background
-// once g is ready.
 func (p *Pool) dialLocked(g *gen, pr *provider, l lane) {
 	c := &conn{lane: l}
 	pr.conns = append(pr.conns, c)

@@ -744,8 +744,6 @@ func TestIdleReasons(t *testing.T) {
 	}
 }
 
-// TestProvidersChangedResetsPeak: a provider change that lowers capacity is
-// the new full link, not a backoff.
 func TestProvidersChangedResetsPeak(t *testing.T) {
 	f := newFetcher(2)
 	f.hold = make(chan *call)

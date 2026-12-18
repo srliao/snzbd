@@ -36,8 +36,6 @@ test("settings persist, keep the masked password and regenerate the API key", as
   expect(JSON.parse(await sab(newKey))).toHaveProperty("queue");
   expect(await sab(apiKey)).toContain("API Key Incorrect");
 
-  // Every setting survives a restart, on a new port. A download then proves
-  // the masked password kept the stored one.
   await app.restart();
   await page.goto(`${app.url}/settings`);
   await expect(providers.getByLabel("Connections")).toHaveValue("2");

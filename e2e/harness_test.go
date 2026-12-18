@@ -198,8 +198,6 @@ type node struct {
 
 var listeningLine = regexp.MustCompile(`msg=listening addr=(\S+)`)
 
-// startNode starts snzbd and saves pv as its only provider with conns
-// connections.
 func startNode(t *testing.T, work string, pv provider, conns int, extraEnv ...string) *node {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(work, "complete"), 0o775); err != nil {

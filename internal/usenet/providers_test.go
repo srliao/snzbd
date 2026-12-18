@@ -65,14 +65,11 @@ func TestSetProvidersEndsAuthBackoff(t *testing.T) {
 	}
 }
 
-// TestRemoveProviderMidDownload cuts off fetches held on a provider that
-// is removed; they finish on the provider that stays.
 func TestRemoveProviderMidDownload(t *testing.T) {
 	a, b := server(t), server(t)
 	data := random(4, 12*partSize)
 	segs := a.AddFile("f.bin", data, partSize)
 	b.AddFile("f.bin", data, partSize)
-	// The fake notices a closed socket only once the delay ends.
 	for _, sg := range segs {
 		a.SetFault(sg.MsgID, nntptest.Fault{Delay: 500 * time.Millisecond})
 	}
@@ -116,8 +113,6 @@ func TestRemoveProviderMidDownload(t *testing.T) {
 	}
 }
 
-// TestSetProvidersClosesDials retires a generation while its dials run;
-// every socket they open is closed.
 func TestSetProvidersClosesDials(t *testing.T) {
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -138,7 +133,6 @@ func TestSetProvidersClosesDials(t *testing.T) {
 	go func() { _, _ = p.Fetch(ctx, art("x"), &memFile{}); close(done) }()
 	defer func() { cancel(); <-done }()
 
-	// The listener never greets, so the dial is stuck mid-handshake.
 	c := <-accepted
 	defer func() { _ = c.Close() }()
 	swapped := make(chan struct{})
@@ -154,8 +148,6 @@ func TestSetProvidersClosesDials(t *testing.T) {
 	}
 }
 
-// TestSwap502IsRetried: right after a swap the provider can still count
-// the old generation's sockets, so a 502 on dial is a short retry.
 func TestSwap502IsRetried(t *testing.T) {
 	s := server(t, nntptest.WithMaxConns(1))
 	s.Add("x", nntptest.EncodeBody(nntptest.Part{Name: "x", FileSize: 3, Data: []byte("abc")}))
@@ -165,7 +157,6 @@ func TestSwap502IsRetried(t *testing.T) {
 	}
 	p.SetProviders([]settings.Provider{prov(s, 2, 0)})
 	eventually(t, "the old socket closed", func() bool { return s.Conns() == 0 })
-	// Stands in for the old socket the provider has not let go of yet.
 	lag, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", s.Addr())
 	if err != nil {
 		t.Fatal(err)
@@ -182,8 +173,6 @@ func TestSwap502IsRetried(t *testing.T) {
 	}
 }
 
-// TestSetProvidersUnderLoad swaps the provider set while fetches and stats
-// run in a loop. Nothing reports missing or closed.
 func TestSetProvidersUnderLoad(t *testing.T) {
 	a, b := server(t), server(t)
 	data := random(6, 16*partSize)
