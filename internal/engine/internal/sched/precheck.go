@@ -34,7 +34,7 @@ func (s *Sched) Precheck(ctx context.Context, w Work) Verdict {
 	defer func() {
 		s.mu.Lock()
 		s.prechecks--
-		s.tickLocked()
+		s.changedLocked()
 		s.mu.Unlock()
 	}()
 
