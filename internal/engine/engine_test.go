@@ -572,12 +572,22 @@ func TestEncryptedFails(t *testing.T) {
 // recovery blocks: beyond repair.
 func (h *harness) postUnrepairable() []byte {
 	h.t.Helper()
+	nzb := h.postSet2()
+	for seg := range 8 {
+		h.pool.Missing("show.s01e02.mkv", seg)
+	}
+	return nzb
+}
+
+// postSet2 posts par2 testdata set2 and extra in 4 KiB articles.
+func (h *harness) postSet2(extra ...enginetest.File) []byte {
+	h.t.Helper()
 	const set2 = "../core/par2/testdata/set2"
 	entries, err := os.ReadDir(set2)
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	var files []enginetest.File
+	files := extra
 	for _, e := range entries {
 		b, err := os.ReadFile(filepath.Join(set2, e.Name()))
 		if err != nil {
@@ -585,11 +595,7 @@ func (h *harness) postUnrepairable() []byte {
 		}
 		files = append(files, enginetest.File{Name: e.Name(), Data: b})
 	}
-	nzb := h.pool.Post(4096, files...)
-	for seg := range 8 {
-		h.pool.Missing("show.s01e02.mkv", seg)
-	}
-	return nzb
+	return h.pool.Post(4096, files...)
 }
 
 func TestDownloadFailsUnrepairable(t *testing.T) {
@@ -603,6 +609,43 @@ func TestDownloadFailsUnrepairable(t *testing.T) {
 	}
 	if f := h.files(); len(f) != 0 {
 		t.Fatalf("files left after failure: %q", f)
+	}
+}
+
+func TestDownloadFailsLossNoPar2Covers(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		post func(h *harness) []byte
+	}{
+		{"all missing, no par2", func(h *harness) []byte {
+			nzb := h.pool.Post(segSize,
+				enginetest.File{Name: "a.mkv", Data: data(2500, 16)},
+				enginetest.File{Name: "a.nfo", Data: data(700, 17)})
+			for seg := range 3 {
+				h.pool.Missing("a.mkv", seg)
+			}
+			h.pool.Missing("a.nfo", 0)
+			return nzb
+		}},
+		{"one missing outside the par2 set", func(h *harness) []byte {
+			nzb := h.postSet2(enginetest.File{Name: "show.s01e02.srt", Data: data(9000, 18)})
+			h.pool.Missing("show.s01e02.srt", 1)
+			return nzb
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			nzb := tc.post(h)
+			h.start()
+			id := h.add(nzb, "Broken", "tv")
+			j := h.waitState(id, job.Failed)
+			if j.Reason != job.ReasonMissingArticles {
+				t.Fatalf("reason = %q, want missing_articles", j.Reason)
+			}
+			if f := h.files(); len(f) != 0 {
+				t.Fatalf("files left after failure: %q", f)
+			}
+		})
 	}
 }
 

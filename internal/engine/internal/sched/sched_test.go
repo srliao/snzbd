@@ -239,6 +239,55 @@ func TestLostVolumeArticlesFetchMoreVolumes(t *testing.T) {
 	}
 }
 
+func TestLossNoPar2SetCoversFails(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		post func(f *fakeFetcher) nzb.NZB
+	}{
+		{"one file, all missing", func(f *fakeFetcher) nzb.NZB {
+			n := f.synth("j", 1, 4)
+			for k := range 4 {
+				f.missing[msgID("j-0.bin", k)] = true
+			}
+			return n
+		}},
+		{"unknown sets, all missing", func(f *fakeFetcher) nzb.NZB {
+			n := f.synth("j", 3, 4)
+			for _, file := range n.Files {
+				for _, seg := range file.Segments {
+					f.missing[seg.MessageID] = true
+				}
+			}
+			return n
+		}},
+		{"unknown sets, one missing", func(f *fakeFetcher) nzb.NZB {
+			n := f.synth("j", 3, 4)
+			f.missing[msgID("j-1.bin", 2)] = true
+			return n
+		}},
+		{"one missing outside the par2 set", func(f *fakeFetcher) nzb.NZB {
+			n, _ := f.dir(t, "set1", 4096)
+			n.Files = append(n.Files, f.add("show.s01e01.srt", bytes.Repeat([]byte("srt|"), 750), 1000))
+			f.missing[msgID("show.s01e01.srt", 1)] = true
+			return n
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFetcher(2)
+			n := tc.post(f)
+			s, _ := newSched(t, f)
+			fs := newFiles()
+			o := s.Download(t.Context(), work("j", n, fs))
+			if o.Reason != job.ReasonMissingArticles || o.Interrupted != nil {
+				t.Fatalf("outcome %+v, want reason %q", o, job.ReasonMissingArticles)
+			}
+			if open := fs.stillOpen(); len(open) > 0 {
+				t.Errorf("files left open: %v", open)
+			}
+		})
+	}
+}
+
 func TestObfuscatedNamesProbeForPar2(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
