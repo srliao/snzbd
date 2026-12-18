@@ -4,6 +4,8 @@ go 1.27
 
 tool github.com/fe3dback/go-arch-lint
 
+require go.uber.org/goleak v1.3.0
+
 require (
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3

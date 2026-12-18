@@ -4,3 +4,4 @@
 /web/node_modules/
 *.test
 *.out
+/.tools/
