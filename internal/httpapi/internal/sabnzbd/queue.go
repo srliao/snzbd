@@ -153,7 +153,6 @@ func (h *handler) queue(r *http.Request) (any, error) {
 	}
 	st := h.eng.Status()
 	paused := len(st.PauseReasons) > 0
-	now := time.Now()
 	var (
 		slots       []queueSlot
 		size, left  int64
@@ -173,10 +172,9 @@ func (h *handler) queue(r *http.Request) (any, error) {
 		size += v.Size
 		left += rem
 		slots = append(slots, queueSlot{
-			AvgAge:     fmt.Sprintf("%dd", int(now.Sub(v.Added).Hours()/24)),
+			AvgAge:     "0d",
 			Cat:        v.Category,
 			Filename:   v.Name,
-			Index:      len(slots),
 			Labels:     []string{},
 			MB:         mb(v.Size),
 			MBLeft:     mb(rem),
