@@ -223,7 +223,7 @@ func added(t *testing.T, h *harness, r reply) string {
 
 // TestGoldenShapes runs each call against the engine and checks that the
 // reply has the field set and JSON types SABnzbd 5.2 sent for the same
-// request (testdata/golden, captured by ~/work/snzbd/sabtools/capture.sh).
+// request (testdata/golden, captured by testdata/capture.sh).
 // get_config and fullstatus send only the fields *arr reads, so those are
 // checked as a subset.
 func TestGoldenShapes(t *testing.T) {
