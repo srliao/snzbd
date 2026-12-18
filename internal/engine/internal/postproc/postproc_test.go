@@ -2,6 +2,7 @@ package postproc
 
 import (
 	"context"
+	cryptorand "crypto/rand"
 	"errors"
 	"io"
 	"log/slog"
@@ -397,5 +398,65 @@ func TestHeadDamagedCopySuperseded(t *testing.T) {
 				e.tools.damaged = false
 			}
 		})
+	}
+}
+
+// A file that only shares some bytes with a par2 file is not a damaged
+// copy of it and stays final.
+func TestUnrelatedFileKept(t *testing.T) {
+	real, err := os.ReadFile(filepath.Join(fixtures, "obfuscated", "7d793037a0760186"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	noise := func(n int) []byte {
+		b := make([]byte, n)
+		_, _ = cryptorand.Read(b)
+		return b
+	}
+	for name, extra := range map[string][]byte{
+		"prefix sample":                slices.Clone(real[:30000]),
+		"tiny prefix":                  slices.Clone(real[:100]),
+		"same first 4 KiB, other size": append(slices.Clone(real[:4096]), noise(100000)...),
+		"same size, same first 4 KiB": func() []byte {
+			b := noise(len(real))
+			copy(b, real[:4096])
+			return b
+		}(),
+		"zeros with one window of the real file": func() []byte {
+			b := make([]byte, len(real))
+			copy(b[30000:], real[30000:34096])
+			return b
+		}(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, "obfuscated")
+			e.write(t, "extra.bin", extra)
+			e.in.ForceVerify = true
+			out := e.run(t)
+			want := []File{{Name: "extra.bin", From: "extra.bin"}, {Name: "show.s01e02.mkv", From: "show.s01e02.mkv"}}
+			if out.Err != nil || !slices.Equal(out.Files, want) {
+				t.Fatalf("files %v err %v, want %v", out.Files, out.Err, want)
+			}
+		})
+	}
+}
+
+// On a restart the posted name sits beside its real-name link. A sample
+// with the same first 16 KiB, listed before it, neither hides the posted
+// copy nor is taken for one.
+func TestRestartKeepsSameHeadSample(t *testing.T) {
+	e := newEnv(t, "obfuscated")
+	if out := e.run(t); out.Err != nil {
+		t.Fatal(out.Err)
+	}
+	real, err := os.ReadFile(filepath.Join(fixtures, "obfuscated", "7d793037a0760186"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.write(t, "0sample.mkv", real[:30000])
+	out := e.run(t)
+	want := []File{{Name: "0sample.mkv", From: "0sample.mkv"}, {Name: "show.s01e02.mkv", From: "show.s01e02.mkv"}}
+	if out.Err != nil || !slices.Equal(out.Files, want) {
+		t.Fatalf("files %v err %v, want %v", out.Files, out.Err, want)
 	}
 }

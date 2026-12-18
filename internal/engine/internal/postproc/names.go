@@ -186,7 +186,7 @@ func restoreNames(log *slog.Logger, dir string, dl []download, sets []*par2Set) 
 			listed[pathsafe.Clean(e.Name)] = true
 		}
 	}
-	// A second pass by head alone finds copies of files that already have
+	// A second pass by head and size finds copies of files that already have
 	// their real name: the posted name beside a link from an earlier run, or
 	// the damaged original that repair replaced.
 	var rest []int
@@ -198,8 +198,14 @@ func restoreNames(log *slog.Logger, dir string, dl []download, sets []*par2Set) 
 		}
 	}
 	for _, s := range sets {
-		for h := range par2.MatchNames(s.index, heads) {
-			copies[rest[h]] = true
+		for h, head := range heads {
+			// One candidate per call, so a same-head file of another size
+			// can't take the entry from the copy.
+			for _, e := range par2.MatchNames(s.index, []par2.Candidate{head}) {
+				if data[rest[h]].info.Size() == s.index.Files[e].Size {
+					copies[rest[h]] = true
+				}
+			}
 		}
 	}
 
@@ -242,18 +248,15 @@ func restoreNames(log *slog.Logger, dir string, dl []download, sets []*par2Set) 
 }
 
 const (
-	probes    = 16
-	probeSize = 4 << 10
+	probes      = 16
+	probeSize   = 4 << 10
+	minCompared = 4
 )
 
-// damagedCopies returns the unmatched files that hold a par2-listed file's
-// bytes at the same offsets. Call it once par2 has verified or repaired the
-// sets: such a file is a posted copy whose first 16 KiB were damaged, so
-// MatchNames missed it, and the real-named file repair rebuilt supersedes
-// it. Downloads write each article at its offset, so a damaged copy still
-// lines up with the real file outside the damage. It compares probes
-// non-zero windows spread over each file, because damage zeroes or garbles
-// whole articles.
+// damagedCopies returns the unmatched files that are damaged copies of a
+// par2-listed file. Call it once par2 has verified or repaired the sets:
+// damage in a copy's first 16 KiB hides it from MatchNames, and the
+// real-named file repair rebuilt supersedes it.
 func damagedCopies(log *slog.Logger, dir string, sets []*par2Set, unmatched []string) ([]string, error) {
 	var copies []string
 	for _, n := range unmatched {
@@ -272,8 +275,12 @@ func damagedCopies(log *slog.Logger, dir string, sets []*par2Set, unmatched []st
 	return copies, nil
 }
 
-// copyOf returns the name of the file listed in ix that shares a non-zero
-// probe window with the file name, or "" when none does.
+// copyOf returns the file listed in ix that the file name is a damaged copy
+// of, or "" when there is none. A download writes each article at its offset
+// into a full-size file, so a copy has the listed size exactly, and outside
+// the damaged articles it holds the listed file's bytes at the same offsets.
+// Damage zeroes or garbles whole articles, so only the copy's non-zero probe
+// windows are compared, and at least 3/4 of them, and minCompared, must match.
 func copyOf(dir, name string, ix par2.Index) (string, error) {
 	f, err := os.Open(filepath.Join(dir, name))
 	if err != nil {
@@ -284,25 +291,12 @@ func copyOf(dir, name string, ix par2.Index) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var windows [][]byte
-	var offsets []int64
-	for i := range int64(probes) {
-		off := info.Size() * i / probes
-		w := make([]byte, min(probeSize, info.Size()-off))
-		if _, err := f.ReadAt(w, off); err != nil {
-			return "", err
-		}
-		if len(w) > 0 && slices.ContainsFunc(w, func(b byte) bool { return b != 0 }) {
-			windows = append(windows, w)
-			offsets = append(offsets, off)
-		}
-	}
 	for _, e := range ix.Files {
 		real := pathsafe.Clean(e.Name)
-		if real == name {
+		if real == name || e.Size != info.Size() {
 			continue
 		}
-		same, err := sharesWindow(filepath.Join(dir, real), windows, offsets)
+		same, err := sameAtProbes(f, filepath.Join(dir, real), e.Size)
 		if err != nil {
 			return "", err
 		}
@@ -313,26 +307,36 @@ func copyOf(dir, name string, ix par2.Index) (string, error) {
 	return "", nil
 }
 
-func sharesWindow(path string, windows [][]byte, offsets []int64) (bool, error) {
-	f, err := os.Open(path)
+func sameAtProbes(f *os.File, path string, size int64) (bool, error) {
+	r, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = f.Close() }()
-	buf := make([]byte, probeSize)
-	for i, w := range windows {
-		n, err := f.ReadAt(buf[:len(w)], offsets[i])
+	defer func() { _ = r.Close() }()
+	a, b := make([]byte, probeSize), make([]byte, probeSize)
+	compared, matched := 0, 0
+	for i := range int64(probes) {
+		off := size * i / probes
+		w := a[:min(probeSize, size-off)]
+		if _, err := f.ReadAt(w, off); err != nil {
+			return false, err
+		}
+		if !slices.ContainsFunc(w, func(c byte) bool { return c != 0 }) {
+			continue
+		}
+		compared++
+		n, err := r.ReadAt(b[:len(w)], off)
 		if err != nil && !errors.Is(err, io.EOF) {
 			return false, err
 		}
-		if n == len(w) && bytes.Equal(buf[:n], w) {
-			return true, nil
+		if n == len(w) && bytes.Equal(b[:n], w) {
+			matched++
 		}
 	}
-	return false, nil
+	return compared >= minCompared && 4*matched >= 3*compared, nil
 }
 
 var (
