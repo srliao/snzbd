@@ -13,6 +13,8 @@ import (
 
 	"github.com/srliao/snzbd/internal/core/settings"
 	"github.com/srliao/snzbd/internal/engine"
+	"github.com/srliao/snzbd/internal/httpapi/internal/sabnzbd"
+	"github.com/srliao/snzbd/internal/metrics"
 )
 
 type Option func(*api)
@@ -22,10 +24,17 @@ func WithLogger(log *slog.Logger) Option {
 	return func(a *api) { a.log = log }
 }
 
+// WithSABnzbd serves the SABnzbd API on /api. completeDir is the complete/
+// root that Sonarr and Radarr resolve category folders against.
+func WithSABnzbd(completeDir string, m *metrics.Set) Option {
+	return func(a *api) { a.sab = sabnzbd.New(a.eng, completeDir, m) }
+}
+
 type api struct {
 	eng  *engine.Engine
 	diag func() Diagnostics
 	log  *slog.Logger
+	sab  http.Handler
 }
 
 // New returns the handler for every route. diag builds the diagnostics
@@ -55,7 +64,11 @@ func New(eng *engine.Engine, ui fs.FS, metrics http.Handler, diag func() Diagnos
 	// Without this, an unknown API path would fall through to the UI.
 	mux.HandleFunc("GET /api/", notFound)
 
-	// Mount point for the SABnzbd API (httpapi/sabnzbd, next PR): mux.Handle("/api", ...).
+	if a.sab != nil {
+		// Methods are named because a bare "/api" conflicts with "GET /".
+		mux.Handle("GET /api", a.sab)
+		mux.Handle("POST /api", a.sab)
+	}
 
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.Handle("GET /readyz", readyz(ready))
