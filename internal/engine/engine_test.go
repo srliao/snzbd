@@ -59,7 +59,7 @@ type harness struct {
 	// free is what the free-space stub reports.
 	free atomic.Uint64
 	e    *Engine
-	stop  func()
+	stop func()
 }
 
 func newHarness(t *testing.T) *harness {
