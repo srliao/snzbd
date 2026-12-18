@@ -244,23 +244,43 @@ func TestForgetProvider(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	m := New(reg)
 	exercise(m)
-	m.ForgetProvider(providers[0])
-	kept := 0
+	gone := providers[0]
+	m.ForgetProvider(gone)
+	if seriesFor(t, reg, gone) != 0 {
+		t.Errorf("%s still has series", gone)
+	}
+	if seriesFor(t, reg, providers[1]) == 0 {
+		t.Error("the other provider's series went too")
+	}
+
+	// A request served before the change can finish after it.
+	m.Dial(gone, DialOK)
+	m.Backoff(gone, true)
+	m.ArticleOutcome(gone, OutcomeServed)
+	m.ObserveArticle(Article{Provider: gone, Bytes: 1})
+	m.ProviderSlots(gone, 1, 1)
+	if n := seriesFor(t, reg, gone); n != 0 {
+		t.Errorf("late recordings brought back %d series for %s", n, gone)
+	}
+
+	m.ConnState(gone, 1, 0, 0)
+	m.ArticleOutcome(gone, OutcomeServed)
+	if seriesFor(t, reg, gone) == 0 {
+		t.Errorf("%s configured again records nothing", gone)
+	}
+}
+
+func seriesFor(t *testing.T, reg *prometheus.Registry, provider string) int {
+	t.Helper()
+	n := 0
 	for _, mf := range ours(t, reg) {
 		for _, s := range mf.GetMetric() {
 			for _, l := range s.GetLabel() {
-				if l.GetName() != "provider" {
-					continue
-				}
-				if l.GetValue() == providers[0] {
-					t.Errorf("%s still has a series for %s", mf.GetName(), providers[0])
-				} else {
-					kept++
+				if l.GetName() == "provider" && l.GetValue() == provider {
+					n++
 				}
 			}
 		}
 	}
-	if kept == 0 {
-		t.Error("the other provider's series went too")
-	}
+	return n
 }
