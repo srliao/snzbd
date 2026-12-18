@@ -14,7 +14,7 @@ require (
 	github.com/getkin/kin-openapi v0.154.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
-	github.com/srliao/rapidyenc v1.1.2-0.20261218025755-b6e7992c13e4
+	github.com/srliao/rapidyenc v1.1.2-0.20261218160510-a67fc1410eca
 	go.uber.org/goleak v1.3.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
