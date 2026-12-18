@@ -316,6 +316,12 @@ func TestLossParCouldRepairOrSidecarDoesNotFail(t *testing.T) {
 		{"obfuscated volume first article and data lost", obfuscated(map[string][]int{volume: {0}, data: {4}})},
 		{"obfuscated index loses its first article", obfuscated(map[string][]int{index: {0}})},
 		{"obfuscated index first article and data lost", obfuscated(map[string][]int{index: {0}, data: {4}})},
+		{"payload outside the set while a file is unidentified", func(f *fakeFetcher) nzb.NZB {
+			n := obfuscated(map[string][]int{volume: {0}})(f)
+			n.Files = append(n.Files, f.add("extra.mkv", bytes.Repeat([]byte("mkv|"), 750), 1000))
+			f.missing[msgID("extra.mkv", 1)] = true
+			return n
+		}},
 		{"second file with a par2-listed name", func(f *fakeFetcher) nzb.NZB {
 			n, _ := f.dir(t, "set1", 4096)
 			dup := f.add("dup", bytes.Repeat([]byte("dup|"), 750), 1000)
@@ -339,6 +345,11 @@ func TestLossParCouldRepairOrSidecarDoesNotFail(t *testing.T) {
 			o := s.Download(t.Context(), work("j", n, fs))
 			if o.Reason != "" || o.Interrupted != nil || !o.Progress.Damaged {
 				t.Fatalf("outcome %+v, want damaged and not failed", o)
+			}
+			for i, file := range n.Files {
+				if f.missing[msgID(file.Name, 0)] && !slices.Contains(f.started(), msgID(file.Name, len(file.Segments)-1)) {
+					t.Errorf("file %d %s lost its first article and was not fetched in full", i, file.Name)
+				}
 			}
 			if open := fs.stillOpen(); len(open) > 0 {
 				t.Errorf("files left open: %v", open)
