@@ -15,6 +15,8 @@ const newProvider: Provider = {
   pipeline_depth: 4,
 };
 
+const num = { valueAsNumber: true } as const;
+
 export function ProvidersForm({ settings }: { settings: Settings }) {
   const save = useSaveSettings();
   const form = useForm({ defaultValues: { providers: settings.providers } });
@@ -36,7 +38,6 @@ export function ProvidersForm({ settings }: { settings: Settings }) {
       {fields.length === 0 && <p className="text-sm">No providers yet. Nothing downloads until you add one.</p>}
       {fields.map((field, i) => {
         const err = errors.providers?.[i];
-        const num = { valueAsNumber: true } as const;
         return (
           <fieldset key={field.id} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-4">
             <legend className="px-1 text-sm font-medium">Provider {i + 1}</legend>

@@ -52,9 +52,20 @@ web-install:
 web-build: web-install
     cd web && pnpm run build
 
-# The built binary against cmd/fakenntp and the real tools (build tag e2e).
-e2e: tools
+# The built binary against cmd/fakenntp and the real tools (build tag e2e),
+# through the SABnzbd API and then through the UI in Chromium.
+e2e: tools web-build && e2e-web
     go test -tags e2e -count=1 -timeout 30m -v ./e2e/
+
+# Playwright specs in web/e2e; each test starts its own snzbd and fakenntp.
+e2e-web: tools web-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bin=$(mktemp -d)
+    trap 'rm -rf "$bin"' EXIT
+    go build -tags e2e -o "$bin/snzbd" ./cmd/snzbd
+    go build -o "$bin/fakenntp" ./cmd/fakenntp
+    cd web && SNZBD_E2E_BIN="$bin" pnpm exec playwright test
 
 # The 5 GiB download perf box: fails below 310 MB/s or above 300 MiB RSS.
 e2e-perf: tools

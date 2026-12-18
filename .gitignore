@@ -7,3 +7,5 @@
 *.out
 /.tools/
 /web/.vitest/
+/web/test-results/
+/web/playwright-report/

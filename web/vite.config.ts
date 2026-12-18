@@ -32,6 +32,7 @@ export default defineConfig({
     ],
   },
   test: {
+    include: ["src/**/*.test.{ts,tsx}"],
     browser: {
       enabled: true,
       headless: true,
