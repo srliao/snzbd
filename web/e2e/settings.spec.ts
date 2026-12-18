@@ -5,7 +5,7 @@ test("settings persist, keep the masked password and regenerate the API key", as
   const providers = page.getByRole("region", { name: "Providers" });
   await expect(providers.getByLabel("Password")).toHaveValue("[redacted]");
   await expect(providers.getByLabel("Password")).toHaveAttribute("type", "password");
-  await expect(providers.getByText("Provider changes apply after a restart.")).toBeVisible();
+  await expect(providers.getByText("Saving changed providers reconnects every provider.")).toBeVisible();
   await expect(page.getByRole("region", { name: "API key" }).getByRole("textbox")).toHaveValue(apiKey);
   await page.screenshot({ path: testInfo.outputPath("settings.png"), fullPage: true });
 
@@ -18,6 +18,7 @@ test("settings persist, keep the masked password and regenerate the API key", as
   await providers.getByLabel("Connections").fill("2");
   await providers.getByRole("button", { name: "Save" }).click();
   await expect(providers.getByText("Saved.")).toBeVisible();
+  expect((await app.api("GET", "/api/v1/diagnostics")).providers[0].connections).toBe(2);
 
   const cleanup = page.getByRole("region", { name: "Cleanup" });
   await cleanup.getByLabel("Days", { exact: true }).fill("30");
@@ -35,8 +36,8 @@ test("settings persist, keep the masked password and regenerate the API key", as
   expect(JSON.parse(await sab(newKey))).toHaveProperty("queue");
   expect(await sab(apiKey)).toContain("API Key Incorrect");
 
-  // The provider edit applies at the next start, on a new port. A download
-  // then proves the masked password kept the stored one.
+  // Every setting survives a restart, on a new port. A download then proves
+  // the masked password kept the stored one.
   await app.restart();
   await page.goto(`${app.url}/settings`);
   await expect(providers.getByLabel("Connections")).toHaveValue("2");
