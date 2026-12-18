@@ -60,9 +60,10 @@ func TestNextJobStartsOnlyWhileTheFirstJobsTailDrains(t *testing.T) {
 		t.Fatalf("first grant after a's last article was sent: %s, want b's first", c.a.MessageID)
 	}
 	// a's tail (articles 3 and 4) is still in flight while b's first article runs.
-	for _, h := range append(held[3:], c, next(t, f.hold)) {
+	for _, h := range append(held[3:], c) {
 		close(h.release)
 	}
+	close(next(t, f.hold).release)
 	for _, o := range wait() {
 		if o.Reason != "" || o.Interrupted != nil {
 			t.Fatalf("outcome %+v", o)
@@ -71,7 +72,8 @@ func TestNextJobStartsOnlyWhileTheFirstJobsTailDrains(t *testing.T) {
 }
 
 func TestCleanDownloadFetchesIndexFirstAndNoVolumes(t *testing.T) {
-	f := newFetcher(4)
+	// A budget of 1 makes the start order the grant order.
+	f := newFetcher(1)
 	n, src := f.dir(t, "set1", 4096)
 	fs := newFiles()
 	s, _ := newSched(t, f)
@@ -147,6 +149,7 @@ func TestFailFastFiresExactlyWhenAssessSaysSo(t *testing.T) {
 			go func() { done <- s.Download(t.Context(), work("j", n, newFiles())) }()
 
 			var cancelled []string
+			lostReleased := 0
 			for {
 				select {
 				case o := <-done:
@@ -174,9 +177,13 @@ func TestFailFastFiresExactlyWhenAssessSaysSo(t *testing.T) {
 					}
 					return
 				case c := <-f.hold:
-					if fatal >= 0 && slices.Index(f.started(), msgID(n.Files[mkv].Name, fatal)) < len(f.started())-1 {
+					// Hold everything granted after the fatal article; fail fast must cancel it.
+					if fatal >= 0 && lostReleased > fatal {
 						cancelled = append(cancelled, c.a.MessageID)
 						continue
+					}
+					if f.missing[c.a.MessageID] {
+						lostReleased++
 					}
 					close(c.release)
 				}
@@ -191,13 +198,13 @@ func TestOnlyTheVolumesTheDamageNeeds(t *testing.T) {
 		want    []int
 	}{
 		{3, []int{vol03p4}},
-		{9, []int{vol07p8, vol00p1}},
+		{9, []int{vol00p1, vol07p8}},
 		{15, []int{vol00p1, vol01p2, vol03p4, vol07p8}},
 	} {
 		f := newFetcher(4)
 		n, _ := f.dir(t, "set1", 4096)
 		for k := range tc.missing {
-			f.missing[msgID(n.Files[mkv].Name, 2*k)] = true
+			f.missing[msgID(n.Files[mkv].Name, k)] = true
 		}
 		s, _ := newSched(t, f)
 		o := s.Download(t.Context(), work("j", n, newFiles()))
@@ -228,15 +235,19 @@ func TestLostVolumeArticlesFetchMoreVolumes(t *testing.T) {
 	for _, k := range []int{0, 2, 4} {
 		f.missing[msgID(n.Files[mkv].Name, k)] = true
 	}
-	// vol03+4 is picked first; losing its first article costs a recovery block.
-	f.missing[msgID(n.Files[vol03p4].Name, 0)] = true
+	// vol03+4 is picked first; losing three of its five articles costs two
+	// of its four blocks, so one more block must come from vol00+1.
+	for k := range 3 {
+		f.missing[msgID(n.Files[vol03p4].Name, k)] = true
+	}
 	s, _ := newSched(t, f)
 	o := s.Download(t.Context(), work("j", n, newFiles()))
 	if o.Reason != "" || o.Interrupted != nil {
 		t.Fatalf("outcome %+v", o)
 	}
-	if !slices.Contains(f.started(), msgID(n.Files[vol00p1].Name, 0)) && !slices.Contains(f.started(), msgID(n.Files[vol01p2].Name, 0)) {
-		t.Errorf("no further volume fetched after vol03+4 lost a block: %v", f.started())
+	got := f.started()
+	if !slices.Contains(got, msgID(n.Files[vol00p1].Name, 0)) || slices.Contains(got, msgID(n.Files[vol07p8].Name, 0)) {
+		t.Errorf("want vol00+1 and not vol07+8 after vol03+4 lost two blocks: %v", got)
 	}
 }
 
@@ -318,8 +329,8 @@ func TestStorageErrorInterruptsWithBitUnset(t *testing.T) {
 }
 
 func TestDoneErrorClearsTheFilesBits(t *testing.T) {
-	f := newFetcher(2)
-	n := f.synth("j", 2, 3)
+	f := newFetcher(1)
+	n := f.synth("j", 1, 3)
 	fs := newFiles()
 	fs.failDone = func(i int) error {
 		if i == 0 {
@@ -461,11 +472,12 @@ func TestCancelReturnsAfterEveryFetch(t *testing.T) {
 	f := newFetcher(4)
 	f.hold = make(chan *call)
 	s, _ := newSched(t, f)
-	n := f.synth("j", 2, 5)
+	n := f.synth("j", 1, 10)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan Outcome)
 	go func() { done <- s.Download(ctx, work("j", n, newFiles())) }()
-	close(next(t, f.hold).release)
+	first := next(t, f.hold)
+	close(first.release)
 	for range 4 {
 		next(t, f.hold)
 	}
@@ -474,8 +486,10 @@ func TestCancelReturnsAfterEveryFetch(t *testing.T) {
 	if !errors.Is(o.Interrupted, context.Canceled) || o.Reason != "" {
 		t.Fatalf("outcome %+v", o)
 	}
-	if !isSet(o.Progress, 0, 0) {
-		t.Errorf("the finished article's bit was dropped")
+	for k := range 10 {
+		if want := msgID("j-0.bin", k) == first.a.MessageID; isSet(o.Progress, 0, k) != want {
+			t.Errorf("segment %d bit %v, want %v", k, !want, want)
+		}
 	}
 	if _, ok := s.Progress("j"); ok {
 		t.Errorf("Progress still reports the job after Download returned")

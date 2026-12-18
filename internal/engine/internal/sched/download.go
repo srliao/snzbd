@@ -221,6 +221,7 @@ func (s *Sched) Download(ctx context.Context, w Work) Outcome {
 	defer r.cancel()
 	s.mu.Lock()
 	s.active = append(s.active, r)
+	s.reserved = false
 	s.changedLocked()
 	s.mu.Unlock()
 

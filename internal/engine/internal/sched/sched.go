@@ -85,6 +85,7 @@ type Sched struct {
 
 	mu        sync.Mutex
 	gate      bool
+	reserved  bool // WaitForWork returned and no Download has started since
 	inflight  int
 	active    []*run // admission order: oldest first
 	admit     chan struct{}
@@ -105,6 +106,9 @@ func (s *Sched) SetGate(open bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.gate = open
+	if !open {
+		s.reserved = false
+	}
 	s.changedLocked()
 }
 
