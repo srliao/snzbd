@@ -404,16 +404,16 @@ func TestNoProviderInterrupts(t *testing.T) {
 
 func TestOtherErrorsRetryThenCountAsLost(t *testing.T) {
 	f := newFetcher(1)
-	n := f.synth("j", 1, 3)
-	f.errs[msgID("j-0.bin", 0)] = []error{errTimeout, errTimeout}
-	f.errs[msgID("j-0.bin", 1)] = []error{errTimeout, errTimeout, errTimeout}
+	n, _ := f.dir(t, "set1", 4096)
+	f.errs[msgID(n.Files[mkv].Name, 0)] = []error{errTimeout, errTimeout}
+	f.errs[msgID(n.Files[mkv].Name, 1)] = []error{errTimeout, errTimeout, errTimeout}
 	s, _ := newSched(t, f)
 	o := s.Download(t.Context(), work("j", n, newFiles()))
 	if o.Reason != "" || o.Interrupted != nil || !o.Progress.Damaged {
 		t.Fatalf("outcome %+v", o)
 	}
-	if !isSet(o.Progress, 0, 0) || isSet(o.Progress, 0, 1) || !isSet(o.Progress, 0, 2) {
-		t.Errorf("bits %08b, want segments 0 and 2", o.Progress.Done[0])
+	if !isSet(o.Progress, mkv, 0) || isSet(o.Progress, mkv, 1) || !isSet(o.Progress, mkv, 2) {
+		t.Errorf("bits %08b, want segments 0 and 2", o.Progress.Done[mkv])
 	}
 }
 

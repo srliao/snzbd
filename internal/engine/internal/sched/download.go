@@ -79,6 +79,20 @@ func (p *plan) setSets(sets []par2.Set) {
 	}
 }
 
+// uncovered reports whether data file f is in no par2 set, with every set
+// known and matched, so nothing can repair a loss in it.
+func (p *plan) uncovered(f int) bool {
+	if p.probing || p.role[f] != roleData || p.setOf[f] >= 0 {
+		return false
+	}
+	for k := range p.sets {
+		if p.index[k] == nil || !p.fullyMatched[k] {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *plan) indexSet(f int) int {
 	if p.role[f] != roleIndex {
 		return -1
@@ -263,6 +277,10 @@ func (s *Sched) handle(r *run, ev event) {
 		if ev.seg == 0 {
 			s.probe(r, ev.file, false)
 		}
+		if r.plan.uncovered(ev.file) {
+			s.failFast(r, "fail fast: no par2 set covers the missing article", "file", r.files[ev.file].Name)
+			return
+		}
 		s.assess(r, r.plan.setOf[ev.file])
 	case evSettled:
 		if s.pending(r, ev.file) {
@@ -400,7 +418,11 @@ func (s *Sched) assess(r *run, k int) {
 		return
 	}
 	r.par2 = &job.Par2Blocks{Needed: b.Needed, Available: b.Available}
-	r.log.Info("fail fast: par2 cannot repair the missing articles", "set", r.plan.sets[k].Name, "needed", b.Needed, "available", b.Available)
+	s.failFast(r, "fail fast: par2 cannot repair the missing articles", "set", r.plan.sets[k].Name, "needed", b.Needed, "available", b.Available)
+}
+
+func (s *Sched) failFast(r *run, msg string, args ...any) {
+	r.log.Info(msg, args...)
 	s.mu.Lock()
 	r.failed = true
 	r.queue = nil
@@ -417,6 +439,12 @@ func (s *Sched) queueRecoveryVolumes(r *run) bool {
 		}
 	}
 	lost := s.lostCopy(r)
+	for f := range lost {
+		if p.uncovered(f) {
+			s.failFast(r, "no par2 set covers the missing articles", "file", r.files[f].Name)
+			return false
+		}
+	}
 	unknownLoss := false
 	damaged := make([]bool, len(p.sets))
 	for f := range lost {
