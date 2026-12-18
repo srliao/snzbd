@@ -107,7 +107,7 @@ func (c *Conn) send(req *request) error {
 	if c.err != nil {
 		return c.err
 	}
-	c.bw.WriteString(req.cmd)
+	_, _ = c.bw.WriteString(req.cmd) // bufio errors are sticky; Flush reports them
 	if err := c.bw.Flush(); err != nil {
 		c.failLocked(err)
 		return c.err

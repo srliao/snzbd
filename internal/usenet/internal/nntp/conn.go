@@ -93,7 +93,7 @@ func newConn(ctx context.Context, nc net.Conn, bufs Buffers, o options) (*Conn, 
 		slots: make(chan struct{}, o.depth), queue: make(chan *request, o.depth),
 		dead: make(chan struct{}), rdone: make(chan struct{}),
 	}
-	unwatch := context.AfterFunc(ctx, func() { nc.SetDeadline(time.Now()) })
+	unwatch := context.AfterFunc(ctx, func() { _ = nc.SetDeadline(time.Now()) })
 	err := c.handshake(o)
 	if !unwatch() {
 		err = ctx.Err()
@@ -103,7 +103,7 @@ func newConn(ctx context.Context, nc net.Conn, bufs Buffers, o options) (*Conn, 
 	}
 	if err != nil {
 		stop()
-		nc.Close()
+		_ = nc.Close()
 		return nil, err
 	}
 	go c.readLoop()
@@ -133,7 +133,7 @@ func (c *Conn) handshake(o options) error {
 
 // command sends one line and reads its status, before the reader starts.
 func (c *Conn) command(cmd string) (int, error) {
-	c.bw.WriteString(cmd + "\r\n")
+	_, _ = c.bw.WriteString(cmd + "\r\n") // bufio errors are sticky; Flush reports them
 	if err := c.bw.Flush(); err != nil {
 		return 0, err
 	}
@@ -176,7 +176,7 @@ func (c *Conn) failLocked(cause error) {
 	}
 	close(c.dead)
 	c.stop()
-	c.nc.Close()
+	_ = c.nc.Close()
 }
 
 func (c *Conn) readLine() (string, error) {

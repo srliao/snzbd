@@ -181,7 +181,7 @@ func (s *Server) Close() error {
 	s.closed = true
 	close(s.done)
 	for c := range s.conns {
-		c.Close()
+		_ = c.Close()
 	}
 	s.mu.Unlock()
 	err := s.ln.Close()
@@ -199,7 +199,7 @@ func (s *Server) accept() {
 		s.mu.Lock()
 		if s.closed {
 			s.mu.Unlock()
-			c.Close()
+			_ = c.Close()
 			return
 		}
 		full := s.cfg.maxConns > 0 && len(s.conns) >= s.cfg.maxConns
@@ -213,7 +213,7 @@ func (s *Server) accept() {
 func (s *Server) serve(c net.Conn, full bool) {
 	defer s.wg.Done()
 	defer func() {
-		c.Close()
+		_ = c.Close()
 		s.mu.Lock()
 		delete(s.conns, c)
 		s.mu.Unlock()
@@ -225,11 +225,11 @@ func (s *Server) serve(c net.Conn, full bool) {
 	bw := bufio.NewWriterSize(w, 1<<20)
 	br := bufio.NewReader(c)
 	if full {
-		bw.WriteString("502 too many connections\r\n")
-		bw.Flush()
+		_, _ = bw.WriteString("502 too many connections\r\n")
+		_ = bw.Flush()
 		return
 	}
-	bw.WriteString("200 nntptest ready\r\n")
+	_, _ = bw.WriteString("200 nntptest ready\r\n")
 	if bw.Flush() != nil {
 		return
 	}
@@ -248,18 +248,18 @@ func (s *Server) serve(c net.Conn, full bool) {
 			switch strings.ToUpper(sub) {
 			case "USER":
 				user = val
-				bw.WriteString("381 password required\r\n")
+				_, _ = bw.WriteString("381 password required\r\n")
 			case "PASS":
 				if authed = user == s.cfg.user && val == s.cfg.pass; authed {
-					bw.WriteString("281 authentication accepted\r\n")
+					_, _ = bw.WriteString("281 authentication accepted\r\n")
 				} else {
-					bw.WriteString("481 authentication failed\r\n")
+					_, _ = bw.WriteString("481 authentication failed\r\n")
 				}
 			default:
-				bw.WriteString("501 syntax error\r\n")
+				_, _ = bw.WriteString("501 syntax error\r\n")
 			}
 		case (cmd == "BODY" || cmd == "STAT") && !authed:
-			bw.WriteString("480 authentication required\r\n")
+			_, _ = bw.WriteString("480 authentication required\r\n")
 		case cmd == "BODY":
 			if !s.body(bw, id) {
 				return
@@ -269,16 +269,16 @@ func (s *Server) serve(c net.Conn, full bool) {
 			_, ok := s.articles[id]
 			s.mu.Unlock()
 			if ok {
-				bw.WriteString("223 0 <" + id + ">\r\n")
+				_, _ = bw.WriteString("223 0 <" + id + ">\r\n")
 			} else {
-				bw.WriteString("430 no such article\r\n")
+				_, _ = bw.WriteString("430 no such article\r\n")
 			}
 		case cmd == "QUIT":
-			bw.WriteString("205 bye\r\n")
-			bw.Flush()
+			_, _ = bw.WriteString("205 bye\r\n")
+			_ = bw.Flush()
 			return
 		default:
-			bw.WriteString("500 unknown command\r\n")
+			_, _ = bw.WriteString("500 unknown command\r\n")
 		}
 		if br.Buffered() == 0 && bw.Flush() != nil {
 			return
@@ -294,7 +294,7 @@ func (s *Server) body(bw *bufio.Writer, id string) bool {
 	f := s.faults[id]
 	s.mu.Unlock()
 	if !ok {
-		bw.WriteString("430 no such article\r\n")
+		_, _ = bw.WriteString("430 no such article\r\n")
 		return true
 	}
 	if f.Delay > 0 {
@@ -308,11 +308,11 @@ func (s *Server) body(bw *bufio.Writer, id string) bool {
 		}
 	}
 	if f.Drop {
-		bw.Write(reply[:len(reply)/2])
-		bw.Flush()
+		_, _ = bw.Write(reply[:len(reply)/2])
+		_ = bw.Flush()
 		return false
 	}
-	bw.Write(reply)
+	_, _ = bw.Write(reply)
 	return true
 }
 

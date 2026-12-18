@@ -18,7 +18,7 @@ func start(t *testing.T, opts ...Option) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 
@@ -26,12 +26,14 @@ func start(t *testing.T, opts ...Option) *Server {
 // writes until it closes the connection.
 func exchange(t *testing.T, s *Server, cmds string) string {
 	t.Helper()
-	conn, err := tls.Dial("tcp", s.Addr(), &tls.Config{RootCAs: s.RootCAs(), MinVersion: tls.VersionTLS12})
+	conn, err := (&tls.Dialer{Config: &tls.Config{RootCAs: s.RootCAs(), MinVersion: tls.VersionTLS12}}).DialContext(t.Context(), "tcp", s.Addr())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
-	io.WriteString(conn, cmds)
+	defer func() { _ = conn.Close() }()
+	if _, err := io.WriteString(conn, cmds); err != nil {
+		t.Fatal(err)
+	}
 	got, err := io.ReadAll(conn)
 	if err != nil {
 		t.Fatal(err)
@@ -66,11 +68,11 @@ func TestAuth(t *testing.T) {
 
 func TestMaxConns(t *testing.T) {
 	s := start(t, WithMaxConns(1))
-	conn, err := tls.Dial("tcp", s.Addr(), &tls.Config{RootCAs: s.RootCAs(), MinVersion: tls.VersionTLS12})
+	conn, err := (&tls.Dialer{Config: &tls.Config{RootCAs: s.RootCAs(), MinVersion: tls.VersionTLS12}}).DialContext(t.Context(), "tcp", s.Addr())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	if l, _ := bufio.NewReader(conn).ReadString('\n'); l != "200 nntptest ready\r\n" {
 		t.Fatalf("first greeting %q", l)
 	}

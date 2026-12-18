@@ -44,7 +44,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	if *ca != "" {
 		if err := os.WriteFile(*ca, s.CertPEM(), 0o644); err != nil {
 			return err

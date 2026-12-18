@@ -94,7 +94,7 @@ func server(t testing.TB, cs []nntptest.Case, opts ...nntptest.Option) *nntptest
 	for _, k := range cs {
 		s.Add(k.MsgID, k.Body)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 
@@ -104,14 +104,14 @@ func dial(t testing.TB, s *nntptest.Server, bufs Buffers, opts ...Option) *Conn 
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
 
 // dialWrapped dials TLS itself so the client side can be wrapped.
 func dialWrapped(t testing.TB, s *nntptest.Server, bufs Buffers, depth int, wrap func(net.Conn) net.Conn) *Conn {
 	t.Helper()
-	tc, err := tls.Dial("tcp", s.Addr(), &tls.Config{RootCAs: s.RootCAs(), MinVersion: tls.VersionTLS12})
+	tc, err := (&tls.Dialer{Config: &tls.Config{RootCAs: s.RootCAs(), MinVersion: tls.VersionTLS12}}).DialContext(context.Background(), "tcp", s.Addr())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func dialWrapped(t testing.TB, s *nntptest.Server, bufs Buffers, depth int, wrap
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
 
@@ -348,15 +348,15 @@ func tls11Server(t *testing.T) (string, *x509.CertPool) {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
-	t.Cleanup(func() { ln.Close(); wg.Wait() })
+	t.Cleanup(func() { _ = ln.Close(); wg.Wait() })
 	wg.Go(func() {
 		for {
 			c, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			c.(*tls.Conn).Handshake()
-			c.Close()
+			_ = c.(*tls.Conn).HandshakeContext(context.Background()) // fails by design: the client wants TLS 1.2+
+			_ = c.Close()
 		}
 	})
 	return ln.Addr().String(), roots
@@ -420,7 +420,7 @@ func TestCloseWithEmptyPool(t *testing.T) {
 	}()
 	time.Sleep(50 * time.Millisecond) // let the reader block in Get
 	done := make(chan struct{})
-	go func() { c.Close(); close(done) }()
+	go func() { _ = c.Close(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
@@ -456,7 +456,9 @@ func TestCloseFailsInFlight(t *testing.T) {
 		})
 	}
 	time.Sleep(5 * time.Millisecond)
-	c.Close()
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
 	wg.Wait()
 }
 
@@ -488,7 +490,7 @@ func TestReplyCodes(t *testing.T) {
 			t.Errorf("%q: fatal %v err %v", tc.line, fatal, err)
 		}
 		for _, other := range []error{ErrNoSuchArticle, ErrUnavailable, ErrAuth} {
-			if other != tc.kind && errors.Is(err, other) {
+			if !errors.Is(tc.kind, other) && errors.Is(err, other) {
 				t.Errorf("%q matches %v", tc.line, other)
 			}
 		}
