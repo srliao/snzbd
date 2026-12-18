@@ -6,6 +6,10 @@ allow:
   depOnAnyVendor: true
   ignoreNotFoundComponents: true
 
+# Go tooling skips testdata; drivers there are run by hand with go run.
+excludeFiles:
+  - "^.*/testdata/.*$"
+
 components:
   job:         { in: internal/core/job }
   article:     { in: internal/core/article }
